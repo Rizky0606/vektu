@@ -10,10 +10,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actionFields } from "./fields";
 import { api } from "./api";
+import { useImageMetadataCollection } from "./image-metadata";
 
 const FIELDS = actionFields();
 import type {
-  CollectionRecord, IconRecord, ImageRecord, JobRecord, PackageRecord, ReleaseRecord, VersionRecord,
+  CollectionRecord, IconRecord, ImageMetadata, JobRecord, PackageRecord, ReleaseRecord, VersionRecord,
 } from "./core/actions";
 import {
   ImageImport, ImageLibrary, IllustrationImport, ImagesPackageDetail,
@@ -34,7 +35,8 @@ interface StudioState {
   projectName: string;
   collections: CollectionRecord[];
   icons: IconRecord[];
-  images: ImageRecord[];
+  images: ImageMetadata[];
+  imagePage: { nextCursor: string | null; total: number };
   versions: VersionRecord[];
   packages: PackageRecord[];
   releases: (Omit<ReleaseRecord, "files"> & { fileCount: number })[];
@@ -731,6 +733,10 @@ function Library({
   askConfirm: (c: ConfirmState) => void;
   go: Go;
 }) {
+  const imageCountsQuery = useQuery({
+    queryKey: ["image-metadata-counts"],
+    queryFn: () => api.getImageMetadataCounts({}),
+  });
   const [tab, setTab] = useState<"ikon" | "gambar" | "ilustrasi">("ikon");
   const [collectionId, setCollectionId] = useState("all");
   const [category, setCategory] = useState("all");
@@ -846,8 +852,8 @@ function Library({
       <div role="tablist" aria-label="Jenis aset" className="flex flex-wrap gap-1.5">
         {([
           ["ikon", `Ikon (${data.icons.filter((i) => !i.deletedAt).length})`],
-          ["gambar", `Gambar (${data.images.filter((i) => !i.deletedAt && i.kind !== "illustration").length})`],
-          ["ilustrasi", `Ilustrasi SVG (${data.images.filter((i) => !i.deletedAt && i.kind === "illustration").length})`],
+          ["gambar", `Gambar (${(imageCountsQuery.data?.activeByKind.image ?? 0) + (imageCountsQuery.data?.activeByKind["source-sheet"] ?? 0)})`],
+          ["ilustrasi", `Ilustrasi SVG (${imageCountsQuery.data?.activeByKind.illustration ?? 0})`],
         ] as const).map(([id, label]) => (
           <button
             key={id}
@@ -870,6 +876,7 @@ function Library({
       {tab !== "ikon" ? (
         <ImageLibrary
           images={data.images}
+          imagePage={data.imagePage}
           collections={data.collections}
           kindTab={tab}
           search={search}
@@ -3144,6 +3151,8 @@ function PackageForm({
   const [repository, setRepository] = useState(initial?.repository ?? "");
   const [keywords, setKeywords] = useState((initial?.keywords ?? ["icons", "svg"]).join(", "));
   const [error, setError] = useState("");
+  const allImagesQuery = useImageMetadataCollection(kind === "images", [], null);
+  const packageImages = allImagesQuery.data ?? [];
 
   const save = useMutation({
     mutationFn: () =>
@@ -3274,8 +3283,10 @@ function PackageForm({
         <div className="mt-3 space-y-3">
           <fieldset>
             <legend className="text-xs font-semibold text-[var(--dim)]">Aset gambar/ilustrasi (source-sheet tidak dipaketkan)</legend>
+            {allImagesQuery.isPending && <p role="status" className="text-xs text-[var(--dim)]">Memuat metadata seluruh aset…</p>}
+            {allImagesQuery.isError && <p role="alert" className="text-xs text-[var(--err)]">Metadata gambar gagal dimuat: {String(allImagesQuery.error)}</p>}
             <div className="mt-1 flex max-h-44 flex-wrap gap-2 overflow-y-auto">
-              {data.images.filter((i) => !i.deletedAt && i.kind !== "source-sheet").map((asset) => (
+              {packageImages.filter((i) => !i.deletedAt && i.kind !== "source-sheet").map((asset) => (
                 <label key={asset.id} className="flex items-center gap-2 rounded-lg border border-[var(--border)] px-2 py-1.5 text-sm font-medium">
                   <input type="checkbox" className="h-5 w-5"
                     checked={imageAssetIds.includes(asset.id)}
@@ -3284,7 +3295,7 @@ function PackageForm({
                   {asset.name} <span className="text-xs text-[var(--dim)]">{asset.kind}</span>
                 </label>
               ))}
-              {data.images.filter((i) => !i.deletedAt && i.kind !== "source-sheet").length === 0 && (
+              {packageImages.filter((i) => !i.deletedAt && i.kind !== "source-sheet").length === 0 && (
                 <p className="text-sm text-[var(--dim)]">Belum ada aset. Impor gambar/ilustrasi dulu.</p>
               )}
             </div>

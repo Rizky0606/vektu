@@ -7,12 +7,13 @@ import {
   createElement, useEffect, useMemo, useRef, useState,
   type ChangeEvent, type DragEvent, type ReactNode,
 } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { actionFields } from "./fields";
 import { api } from "./api";
+import { useImageMetadataCollection } from "./image-metadata";
 
 const FIELDS = actionFields();
-import type { CollectionRecord, ImageRecord, PackageRecord } from "./core/actions";
+import type { CollectionRecord, ImageMetadata, ImageRecord, PackageRecord } from "./core/actions";
 import {
   ingestSvg, normalizeKebab, serializeSvg, type IconNode,
 } from "./core/icon-core";
@@ -66,7 +67,7 @@ const RECO_LABEL: Record<string, string> = {
   either: "either",
 };
 
-function recoBadge(image: ImageRecord) {
+function recoBadge(image: ImageMetadata | ImageRecord) {
   if (!image.analysis) return null;
   const r = image.analysis.recommendation;
   return (
@@ -103,7 +104,7 @@ function NodeEl({ node }: { node: IconNode }): ReactNode {
   for (const [k, v] of Object.entries(attrs)) props[REACT_ATTR[k] ?? k] = v;
   return createElement(tag, props, ...(kids ?? []).map((k, i) => <NodeEl key={i} node={k} />));
 }
-export function IllustrationView({ image, size = 96 }: { image: ImageRecord; size?: number }) {
+export function IllustrationView({ image, size = 96 }: { image: ImageMetadata | ImageRecord; size?: number }) {
   if (!image.svg) return null;
   return createElement(
     "svg",
@@ -115,9 +116,10 @@ export function IllustrationView({ image, size = 96 }: { image: ImageRecord; siz
 // ---------- Library Gambar / Ilustrasi ----------
 
 export function ImageLibrary({
-  images, collections, kindTab, search, invalidate, notify, askConfirm, goImport,
+  images, imagePage, collections, kindTab, search, invalidate, notify, askConfirm, goImport,
 }: {
-  images: ImageRecord[];
+  images: ImageMetadata[];
+  imagePage: { nextCursor: string | null; total: number };
   collections: CollectionRecord[];
   kindTab: "gambar" | "ilustrasi";
   search: string;
@@ -130,8 +132,23 @@ export function ImageLibrary({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState("all");
   const [recoFilter, setRecoFilter] = useState("all");
+  const [extraImages, setExtraImages] = useState<ImageMetadata[]>([]);
+  const [nextCursor, setNextCursor] = useState(imagePage.nextCursor);
+  useEffect(() => { setExtraImages([]); setNextCursor(imagePage.nextCursor); }, [images, imagePage.nextCursor]);
+  const allMetadataQuery = useImageMetadataCollection(
+    Boolean(search.trim()) || trash || kindFilter !== "all" || recoFilter !== "all" || kindTab === "ilustrasi" || Boolean(selectedId),
+    images, imagePage.nextCursor,
+  );
+  const imageCounts = useQuery({ queryKey: ["image-metadata-counts"], queryFn: () => api.getImageMetadataCounts({}) });
+  const loadNext = useMutation({
+    mutationFn: () => api.listImages({ cursor: nextCursor ?? undefined }),
+    onSuccess: (page) => { setExtraImages((current) => [...current, ...(page.items as unknown as ImageMetadata[])]); setNextCursor(page.nextCursor); },
+    onError: (error) => notify(`Gagal memuat gambar berikutnya: ${String(error)}`),
+  });
 
-  const base = images.filter((i) =>
+  const allImages = useMemo(() => allMetadataQuery.data ?? [...images, ...extraImages], [allMetadataQuery.data, images, extraImages]);
+  const metadataForFiltering = allMetadataQuery.data ?? [...images, ...extraImages];
+  const base = metadataForFiltering.filter((i) =>
     kindTab === "ilustrasi" ? i.kind === "illustration" : i.kind !== "illustration");
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -140,14 +157,21 @@ export function ImageLibrary({
     if (recoFilter !== "all") list = list.filter((i) => i.analysis?.recommendation === recoFilter);
     if (q) {
       list = list.filter((i) =>
-        i.name.includes(q) || i.tags.some((t) => t.toLowerCase().includes(q)) ||
+        i.name.toLowerCase().includes(q) || i.tags.some((t) => t.toLowerCase().includes(q)) ||
         i.alt.toLowerCase().includes(q));
     }
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }, [base, trash, kindFilter, recoFilter, search]);
 
-  const selected = images.find((i) => i.id === selectedId) ?? null;
-  const trashCount = base.filter((i) => i.deletedAt).length;
+  const selected = allImages.find((i) => i.id === selectedId) ?? null;
+  const selectedDetail = useQuery({
+    queryKey: ["image-detail", selectedId],
+    queryFn: async () => await api.getImageDetail({ imageId: selectedId! }) as unknown as ImageRecord,
+    enabled: Boolean(selectedId),
+  });
+  const trashCount = kindTab === "ilustrasi"
+    ? imageCounts.data?.deletedByKind.illustration ?? 0
+    : (imageCounts.data?.deleted ?? 0) - (imageCounts.data?.deletedByKind.illustration ?? 0);
 
   return (
     <div className="space-y-4">
@@ -190,7 +214,15 @@ export function ImageLibrary({
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {allMetadataQuery.isPending && allMetadataQuery.fetchStatus !== "idle" ? (
+        <div role="status" className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--dim)]">
+          Memuat seluruh metadata untuk pencarian dan filter…
+        </div>
+      ) : allMetadataQuery.isError ? (
+        <div role="alert" className="rounded-lg border border-[var(--err)] bg-[var(--surface)] p-8 text-sm text-[var(--err)]">
+          Metadata seluruh aset gagal dimuat: {String(allMetadataQuery.error)}
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
           <p className="font-bold">{trash ? "Trash kosong" : "Belum ada aset yang cocok"}</p>
           <p className="mt-1 text-sm text-[var(--dim)]">
@@ -209,7 +241,6 @@ export function ImageLibrary({
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {filtered.map((image) => {
-            const thumb = thumbOf(image);
             return (
               <div key={image.id} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3">
                 <button
@@ -220,10 +251,8 @@ export function ImageLibrary({
                 >
                   {image.kind === "illustration" ? (
                     <IllustrationView image={image} size={96} />
-                  ) : thumb ? (
-                    <img src={thumb} alt={image.alt || image.name} className="max-h-full max-w-full object-contain" />
                   ) : (
-                    <span className="text-xs text-[var(--dim)]">tanpa pratinjau</span>
+                    <span className="text-xs text-[var(--dim)]">buka detail untuk pratinjau</span>
                   )}
                 </button>
                 <p className="mt-2 truncate text-sm font-semibold" title={image.name}>{image.name}</p>
@@ -244,11 +273,11 @@ export function ImageLibrary({
         </div>
       )}
 
-      {selected && (
+      {selected && (selectedDetail.data ? (
         <ImageDetail
           key={selected.id}
-          image={selected}
-          images={images}
+          image={selectedDetail.data}
+          images={allImages}
           collections={collections}
           close={() => setSelectedId(null)}
           invalidate={invalidate}
@@ -256,6 +285,18 @@ export function ImageLibrary({
           askConfirm={askConfirm}
           openImage={setSelectedId}
         />
+      ) : (
+        <div role="dialog" aria-modal="true" aria-label={`Detail aset ${selected.name}`} className="fixed inset-0 z-40 grid place-items-center bg-black/50 p-4">
+          <p className="rounded-lg bg-[var(--surface)] p-5 text-sm">Memuat payload aset…</p>
+          <button type="button" className={btnCls} onClick={() => setSelectedId(null)}>Tutup</button>
+        </div>
+      ))}
+      {nextCursor && !allMetadataQuery.data && !allMetadataQuery.isFetching && (
+        <div className="flex justify-center">
+          <button type="button" className={btnCls} disabled={loadNext.isPending} onClick={() => loadNext.mutate()}>
+            {loadNext.isPending ? "Memuat…" : `Muat gambar berikutnya (${allImages.length} dari ${imagePage.total})`}
+          </button>
+        </div>
       )}
     </div>
   );
@@ -267,7 +308,7 @@ function ImageDetail({
   image, images, collections, close, invalidate, notify, askConfirm, openImage,
 }: {
   image: ImageRecord;
-  images: ImageRecord[];
+  images: ImageMetadata[];
   collections: CollectionRecord[];
   close: () => void;
   invalidate: () => void;
@@ -1498,7 +1539,7 @@ export function ImagesPackageDetail({
   pkg, images, releases, invalidate, notify, onEdit, onDelete, renderRelease,
 }: {
   pkg: PackageRecord;
-  images: ImageRecord[];
+  images: ImageMetadata[];
   releases: { id: string; version: string; fileCount: number; generatorVersion: string; licenseOverride: boolean; createdAt: string; diff: ImagesPreview["diff"]; suggestedBump: string; overrideNote: string }[];
   invalidate: () => void;
   notify: (m: string) => void;
@@ -1506,9 +1547,6 @@ export function ImagesPackageDetail({
   onDelete: () => void;
   renderRelease: (releaseId: string) => ReactNode;
 }) {
-  const assets = (pkg.imageAssetIds ?? [])
-    .map((id) => images.find((i) => i.id === id))
-    .filter((a): a is ImageRecord => Boolean(a));
   const [licenseOverride, setLicenseOverride] = useState(false);
   const [preview, setPreview] = useState<ImagesPreview | null>(null);
   const [version, setVersion] = useState("");
@@ -1517,7 +1555,15 @@ export function ImagesPackageDetail({
   const [buildResult, setBuildResult] = useState<{ ok: boolean; message: string; gates: Gate[]; stages: { stage: string; status: string; detail: string }[] } | null>(null);
   const [openReleaseId, setOpenReleaseId] = useState("");
   const [avifOk, setAvifOk] = useState<boolean | null>(null);
+  const [selectedAssets, setSelectedAssets] = useState<ImageMetadata[]>([]);
   useEffect(() => { void browserSupportsAvif().then(setAvifOk); }, []);
+  useEffect(() => {
+    void api.getImagesMetadata({ imageIds: pkg.imageAssetIds ?? [] })
+      .then((records) => setSelectedAssets(records as unknown as ImageMetadata[]));
+  }, [pkg.id, pkg.imageAssetIds]);
+  const assets = selectedAssets.length
+    ? selectedAssets
+    : (pkg.imageAssetIds ?? []).map((id) => images.find((image) => image.id === id)).filter((asset): asset is ImageMetadata => Boolean(asset));
 
   const doPreview = async () => {
     setBusy("Memeriksa gate, diff & semver…");
@@ -1546,8 +1592,11 @@ export function ImagesPackageDetail({
       const files: { path: string; content: string }[] = [];
       const rasterAssets = assets.filter((a) => a.kind !== "illustration" && !a.deletedAt);
       let done = 0;
+      const rasterDetails = new Map(await Promise.all(rasterAssets.map(async (asset) => [
+        asset.id, await api.getImageDetail({ imageId: asset.id, payloadKinds: ["original"] }) as unknown as ImageRecord,
+      ] as const)));
       for (const asset of rasterAssets) {
-        const original = originalOf(asset);
+        const original = originalOf(rasterDetails.get(asset.id)!);
         if (!original) throw new Error(`Original ${asset.name} tidak ditemukan.`);
         const sizes = (pkg.imageSizes ?? [128, 256, 512]).filter((w) => w <= asset.width);
         const finalSizes = sizes.length ? sizes : [asset.width];

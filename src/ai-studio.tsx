@@ -11,10 +11,11 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actionFields } from "./fields";
 import { api } from "./api";
+import { useImageMetadataCollection } from "./image-metadata";
 
 const FIELDS = actionFields();
 import type {
-  AuditEntry, CollectionRecord, IconRecord, ImageRecord, PublicProvider,
+  AuditEntry, CollectionRecord, IconRecord, ImageMetadata, ImageRecord, PublicProvider,
   RoutingEntry, SpendLimits, StylePreset, UsageRecord,
 } from "./core/actions";
 import { themedIcon, type IconNode } from "./core/icon-core";
@@ -133,7 +134,7 @@ const CAP_LABELS: Record<string, string> = {
 interface StudioData {
   collections: CollectionRecord[];
   icons: IconRecord[];
-  images: ImageRecord[];
+  images: ImageMetadata[];
 }
 
 interface AiProps {
@@ -498,7 +499,8 @@ function BatchSection({ data, ai, invalidate, notify }: {
 function RedrawSection({ data, ai, invalidate, notify }: {
   data: StudioData; ai: AiState; invalidate: () => void; notify: (m: string) => void;
 }) {
-  const images = data.images.filter((i) => !i.deletedAt && i.kind !== "illustration");
+  const allImagesQuery = useImageMetadataCollection(true, [], null);
+  const images = (allImagesQuery.data ?? data.images).filter((i) => !i.deletedAt && i.kind !== "illustration");
   const [imageId, setImageId] = useState(images[0]?.id ?? "");
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
@@ -524,8 +526,16 @@ function RedrawSection({ data, ai, invalidate, notify }: {
   });
 
   const selected = images.find((i) => i.id === imageId);
-  const thumb = selected?.variants.find((v) => v.kind === "thumbnail")?.dataUrl
-    ?? selected?.variants[0]?.dataUrl;
+  const previewKind = selected?.variants.some((variant) => variant.kind === "thumbnail") ? "thumbnail"
+    : selected?.variants.some((variant) => variant.kind === "web") ? "web"
+    : selected?.variants.some((variant) => variant.kind === "web2x") ? "web2x" : "original";
+  const selectedDetail = useQuery({
+    queryKey: ["image-detail", imageId, previewKind],
+    queryFn: async () => await api.getImageDetail({ imageId, payloadKinds: [previewKind] }) as unknown as ImageRecord,
+    enabled: Boolean(imageId),
+  });
+  const thumb = selectedDetail.data?.variants.find((v) => v.kind === "thumbnail")?.dataUrl
+    ?? selectedDetail.data?.variants[0]?.dataUrl;
 
   return (
     <section aria-label="Gambar ulang dari referensi" className={sectionCls}>
@@ -557,6 +567,7 @@ function RedrawSection({ data, ai, invalidate, notify }: {
           </Field>
           <div className="flex items-end gap-3">
             {thumb && <img src={thumb} alt={selected?.alt || selected?.name || ""} className="h-14 w-14 rounded-lg border border-[var(--border)] object-contain" />}
+            {!thumb && <span className="text-xs text-[var(--dim)]">Memuat pratinjau…</span>}
             <p className="text-sm text-[var(--dim)]">{selected?.alt}</p>
           </div>
           <Field label="Nama ikon hasil (kosong = nama gambar + -flat)">

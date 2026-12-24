@@ -11,9 +11,10 @@
 // Keluaran AI = input tidak tepercaya: parse ketat → pipeline ingest penuh →
 // validator preset → draf lisensi unknown.
 
-import { defineAction, z, type ActionsModule, type Ctx } from "./local-db";
+import { defineAction, readImageMetadataCounts, readImagePage, readImagePayloads, replaceStoreAtomically, z, type ActionsModule, type Ctx, type Row } from "./local-db";
 import { asc, desc, eq, schema } from "./local-db";
 import seedData from "./seed-data.json";
+import { boundedImagePageSize, formatImageCursor, parseImageCursor } from "./image-pagination";
 import {
   applyAutofix,
   applyTransform,
@@ -222,12 +223,45 @@ async function loadReleases(db: Db): Promise<ReleaseRecord[]> {
   return rows.map((r) => parse<ReleaseRecord>(r.json));
 }
 
-async function loadImages(db: Db): Promise<ImageRecord[]> {
+export type ImageMetadata = Omit<ImageRecord, "variants"> & {
+  variants: Array<Omit<ImageRecord["variants"][number], "dataUrl">>;
+};
+
+async function loadImageMetadata(db: Db): Promise<ImageMetadata[]> {
   const rows = await db.select().from(schema.images).orderBy(asc(schema.images.name));
-  return rows.map((r) => parse<ImageRecord>(r.json));
+  return rows.map((row) => parse<ImageMetadata>(row.json));
 }
 
-async function saveImageRow(db: Db, image: ImageRecord): Promise<void> {
+async function loadImageMetadataByIds(db: Db, ids: string[]): Promise<ImageMetadata[]> {
+  if (!ids.length) return [];
+  const wanted = new Set(ids);
+  const rows = await db.select().from(schema.images);
+  return rows.filter((row) => wanted.has(String(row.id))).map((row) => parse<ImageMetadata>(row.json));
+}
+
+async function loadImageById(db: Db, id: string, kinds?: string[]): Promise<ImageRecord | null> {
+  const rows = await db.select().from(schema.images).where(eq(schema.images.id, id));
+  const row = rows[0];
+  if (!row) return null;
+  const image = parse<ImageRecord>(row.json);
+  const payloads = await readImagePayloads(image.id, kinds);
+  return {
+    ...image,
+    variants: payloads.map(({ kind, format, width, height, bytes, dataUrl }) => ({
+      kind: kind as ImageRecord["variants"][number]["kind"], format, width, height, bytes, dataUrl,
+    })),
+  };
+}
+
+async function loadImages(db: Db, ids?: string[]): Promise<ImageRecord[]> {
+  const rows = await db.select().from(schema.images).orderBy(asc(schema.images.name));
+  const selected = ids ? rows.filter((row) => ids.includes(String(row.id))) : rows;
+  return Promise.all(selected.map(async (row) => (await loadImageById(db, String(row.id)))!));
+}
+
+
+
+async function saveImageRow(db: Db, image: ImageRecord | ImageMetadata): Promise<void> {
   const values = {
     id: image.id,
     name: image.name,
@@ -472,7 +506,7 @@ function seedImageRecord(
 /** Contoh M2 dibuat sekali (flag m2Seeded); boleh dihapus, tidak dibuat ulang. */
 async function ensureM2Seed(db: Db, settings: StudioSettings): Promise<StudioSettings> {
   if (settings.m2Seeded) return settings;
-  const existing = await loadImages(db);
+  const existing = await loadImageMetadata(db);
   const names = new Set(existing.map((i) => i.name));
   const seeds = [
     seedImageRecord(
@@ -981,6 +1015,21 @@ function isLicenseBad(icon: Pick<IconRecord, "metadata">): boolean {
 
 // ---------- M3: backup (API key TIDAK PERNAH ikut) ----------
 
+function isBackupRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function backupDate(value: unknown, field: string): number {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) {
+    throw new Error(`Backup ditolak: tanggal ${field} tidak valid.`);
+  }
+  return Date.parse(value);
+}
+
+function backupRows(records: Record<string, unknown>[], mapRow: (record: Record<string, unknown>) => Row): Row[] {
+  return records.map(mapRow);
+}
+
 async function buildBackup(
   db: Db, settings: StudioSettings,
 ): Promise<Record<string, unknown>> {
@@ -1027,6 +1076,52 @@ const styleEnum = z.enum(["stroke", "fill", "multicolor"]);
 const targetEnum = z.enum(["react", "vue", "angular", "svelte", "web-components", "static", "iconify"]);
 
 export const Actions = {
+  listImages: defineAction({
+    description: "Mengambil halaman metadata gambar tanpa membaca payload varian.",
+    request: z.object({ cursor: z.string().optional(), limit: z.number().int().positive().optional() }),
+    response: z.object({ items: z.array(rec), nextCursor: z.string().nullable(), total: z.number() }),
+    async handler(_ctx, args) {
+      const page = await readImagePage(boundedImagePageSize(args.limit), parseImageCursor(args.cursor));
+      return {
+        items: page.rows.map((row) => parse<ImageMetadata>(row.json)) as unknown as Record<string, unknown>[],
+        nextCursor: formatImageCursor(page.next), total: page.total,
+      };
+    },
+  }),
+
+  getImageMetadataCounts: defineAction({
+    description: "Menghitung aset dan sampah per jenis memakai indeks metadata tanpa membaca payload gambar.",
+    request: z.object({}),
+    response: z.object({
+      total: z.number(), deleted: z.number(),
+      byKind: z.record(z.string(), z.number()), activeByKind: z.record(z.string(), z.number()),
+      deletedByKind: z.record(z.string(), z.number()),
+    }),
+    async handler(ctx) {
+      await ensureSeeded(ctx);
+      return await readImageMetadataCounts();
+    },
+  }),
+
+  getImagesMetadata: defineAction({
+    description: "Mengambil metadata aset terpilih tanpa membaca payload varian.",
+    request: z.object({ imageIds: z.array(z.string()).max(100) }),
+    response: z.array(rec),
+    async handler(ctx, args) {
+      return await loadImageMetadataByIds(ctx.db<typeof schema>(), args.imageIds) as unknown as Record<string, unknown>[];
+    },
+  }),
+
+  getImageDetail: defineAction({
+    description: "Mengambil satu aset gambar beserta payload varian yang dibutuhkan untuk detail dan alat.",
+    request: z.object({ imageId: z.string(), payloadKinds: z.array(z.enum(["original", "web", "web2x", "thumbnail"])).optional() }),
+    response: rec,
+    async handler(ctx, args) {
+      const image = await loadImageById(ctx.db<typeof schema>(), args.imageId, args.payloadKinds);
+      return (image ?? {}) as unknown as Record<string, unknown>;
+    },
+  }),
+
   getState: defineAction({
     description: "Mengambil seluruh state studio: project, koleksi, ikon, gambar/ilustrasi, versi, paket, rilis (tanpa isi file), dan job terakhir. Seed Contoh (ikon + sheet/gambar M2) dibuat sekali.",
     request: z.object({}),
@@ -1034,7 +1129,8 @@ export const Actions = {
       projectName: z.string(),
       collections: z.array(rec),
       icons: z.array(rec),
-      images: z.array(rec),
+        images: z.array(rec),
+        imagePage: z.object({ nextCursor: z.string().nullable(), total: z.number() }),
       versions: z.array(rec),
       packages: z.array(rec),
       releases: z.array(rec),
@@ -1043,9 +1139,10 @@ export const Actions = {
     async handler(ctx) {
       const settings = await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
-      const [collections, icons, images, packages, releases] = await Promise.all([
-        loadCollections(db), loadIcons(db), loadImages(db), loadPackages(db), loadReleases(db),
+      const [collections, icons, imagePage, packages, releases] = await Promise.all([
+        loadCollections(db), loadIcons(db), readImagePage(40), loadPackages(db), loadReleases(db),
       ]);
+      const images = imagePage.rows.map((row) => parse<ImageMetadata>(row.json));
       const versionRows = await db.select().from(schema.iconVersions)
         .orderBy(desc(schema.iconVersions.createdAt)).limit(500);
       const jobRows = await db.select().from(schema.jobs)
@@ -1055,6 +1152,7 @@ export const Actions = {
         collections: collections as unknown as Record<string, unknown>[],
         icons: icons as unknown as Record<string, unknown>[],
         images: images as unknown as Record<string, unknown>[],
+        imagePage: { nextCursor: formatImageCursor(imagePage.next), total: imagePage.total },
         versions: versionRows.map((r) => parse<Record<string, unknown>>(r.json)),
         packages: packages as unknown as Record<string, unknown>[],
         releases: releases.map((r) => {
@@ -1802,7 +1900,7 @@ export const Actions = {
       let saved = 0;
       for (const item of args.items) {
         const name = normalizeKebab(item.name);
-        const imagesNow = await loadImages(db);
+        const imagesNow = await loadImageMetadata(db);
         const fail = (message: string) => report.push({ name: item.name, status: "error", messages: [message] });
         if (!NAME_RE.test(name) || name.length > 64) {
           fail(`Nama "${item.name}" tidak bisa dinormalisasi jadi kebab-case valid.`);
@@ -1893,7 +1991,7 @@ export const Actions = {
       let saved = 0;
       for (const item of args.items) {
         const name = normalizeKebab(item.name);
-        const imagesNow = await loadImages(db);
+        const imagesNow = await loadImageMetadata(db);
         if (!NAME_RE.test(name) || name.length > 64) {
           report.push({ name: item.name, status: "error", messages: [`Nama "${item.name}" tidak valid.`], removed: [] });
           continue;
@@ -1972,7 +2070,7 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const images = await loadImages(db);
+      const images = await loadImageMetadata(db);
       const image = images.find((i) => i.id === args.id);
       if (!image) return { ok: false, message: "Aset tidak ditemukan." };
       const name = normalizeKebab(args.name);
@@ -2003,8 +2101,7 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const images = await loadImages(db);
-      const image = images.find((i) => i.id === args.id);
+      const image = await loadImageMetadata(db).then((images) => images.find((item) => item.id === args.id));
       if (!image) return { ok: false, message: "Aset tidak ditemukan." };
       if (args.permanent) {
         if (!image.deletedAt) return { ok: false, message: "Hapus permanen hanya dari trash." };
@@ -2026,8 +2123,7 @@ export const Actions = {
     response: okRes,
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
-      const images = await loadImages(db);
-      const image = images.find((i) => i.id === args.id);
+      const image = await loadImageMetadata(db).then((images) => images.find((item) => item.id === args.id));
       if (!image) return { ok: false, message: "Aset tidak ditemukan." };
       await saveImageRow(db, { ...image, deletedAt: null, updatedAt: now() });
       await addAudit(db, "restore-gambar", `Aset "${image.name}" dikembalikan dari trash.`);
@@ -2056,9 +2152,9 @@ export const Actions = {
       await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
       const started = now();
-      const images = await loadImages(db);
-      const source = images.find((i) => i.id === args.imageId);
+      const source = await loadImageById(db, args.imageId);
       if (!source) return { ok: false, message: "Gambar sumber tidak ditemukan.", removed: [], lint: [] };
+      const images = await loadImageMetadata(db);
       const name = normalizeKebab(args.name);
       if (!NAME_RE.test(name)) {
         return { ok: false, message: `Nama "${args.name}" bukan kebab-case valid.`, removed: [], lint: [] };
@@ -2379,10 +2475,15 @@ export const Actions = {
         detail: `${files.length} file, manifest hash ${hash.slice(0, 16)}… (ZIP deterministik saat unduh)`,
       });
       const snapshot: Snapshot = {};
+      const rasterAssets = assets.filter((asset) => asset.kind !== "illustration");
+      const fullRasterAssets = await loadImages(db, rasterAssets.map((asset) => asset.id));
       for (const asset of assets) {
+        const fullAsset = asset.kind === "illustration"
+          ? asset as ImageRecord
+          : fullRasterAssets.find((image) => image.id === asset.id)!;
         snapshot[asset.id] = {
           name: asset.name,
-          canonicalHash: assetContentHash(asset, svgFiles.find((f) => f.path === `svg/${asset.name}.svg`)?.content ?? ""),
+          canonicalHash: assetContentHash(fullAsset, svgFiles.find((f) => f.path === `svg/${asset.name}.svg`)?.content ?? ""),
           aliases: [],
         };
       }
@@ -2906,12 +3007,11 @@ export const Actions = {
     async handler(ctx, args) {
       const settings = await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
-      const [presets, collections, images] = await Promise.all([
-        loadPresets(db), loadCollections(db), loadImages(db),
-      ]);
+      const [presets, collections] = await Promise.all([loadPresets(db), loadCollections(db)]);
       const preset = presets.find((p) => p.id === args.presetId);
       const collection = collections.find((c) => c.id === args.collectionId);
-      const image = images.find((i) => i.id === args.imageId && !i.deletedAt);
+      const image = await loadImageById(db, args.imageId, ["web", "original"]);
+      if (!image || image.deletedAt) return { ok: false, code: "PROVIDER_CONFIG_INVALID", message: "Gambar referensi tidak ditemukan.", iconId: "", report: [] };
       if (!preset) return { ok: false, code: "PROVIDER_CONFIG_INVALID", message: "Preset tidak ditemukan.", iconId: "", report: [] };
       if (!collection) return { ok: false, code: "PROVIDER_CONFIG_INVALID", message: "Koleksi tujuan tidak ditemukan.", iconId: "", report: [] };
       if (!image) return { ok: false, code: "PROVIDER_CONFIG_INVALID", message: "Gambar referensi tidak ditemukan.", iconId: "", report: [] };
@@ -2972,10 +3072,15 @@ export const Actions = {
     async handler(ctx, args) {
       const settings = await ensureSeeded(ctx);
       const db = ctx.db<typeof schema>();
-      const images = await loadImages(db);
-      const image = images.find((i) => i.id === args.imageId && !i.deletedAt);
+      const image = await loadImageById(db, args.imageId, ["web", "original"]);
       if (!image) {
         return { ok: false, code: "PROVIDER_CONFIG_INVALID", message: "Gambar tidak ditemukan.", suggestion: "" };
+      }
+      if (!image.variants.length) {
+        const metadata = (await loadImageMetadata(db)).find((item) => item.id === args.imageId);
+        if (metadata) image.variants = (await readImagePayloads(metadata.id)).map(({ kind, format, width, height, bytes, dataUrl }) => ({
+          kind: kind as ImageRecord["variants"][number]["kind"], format, width, height, bytes, dataUrl,
+        }));
       }
       const route = await resolveRoute(db, settings, "image-analysis");
       if (!route.ok || !route.provider) {
@@ -3128,9 +3233,6 @@ export const Actions = {
       ok: z.boolean(), message: z.string(), report: z.array(z.string()),
     }),
     async handler(ctx, args) {
-      const settings = await ensureSeeded(ctx);
-      void settings;
-      const db = ctx.db<typeof schema>();
       if (!args.confirm) {
         return { ok: false, message: "Restore bersifat destruktif dan wajib konfirmasi eksplisit.", report: [] };
       }
@@ -3196,101 +3298,110 @@ export const Actions = {
         report.push(`${strippedKeys} API key yang ada di file backup DIBUANG (tidak pernah dipulihkan).`);
       }
 
-      // Ganti seluruh data. Audit log + usage + job dipertahankan sebagai jejak.
-      await db.delete(schema.releases);
-      await db.delete(schema.packages);
-      await db.delete(schema.iconVersions);
-      await db.delete(schema.icons);
-      await db.delete(schema.images);
-      await db.delete(schema.collections);
-      await db.delete(schema.aiPresets);
-      await db.delete(schema.aiProviders);
-
-      for (const c of collections) {
-        const record = c as unknown as CollectionRecord;
-        await db.insert(schema.collections).values({
-          id: record.id, json: JSON.stringify(record),
-          createdAt: Date.parse(record.createdAt) || Date.now(),
-        });
-      }
-      for (const i of icons) await saveIconRow(db, i as unknown as IconRecord);
-      for (const v of versions) {
-        const record = v as unknown as VersionRecord;
-        if (typeof record.id !== "string" || typeof record.iconId !== "string") continue;
-        await db.insert(schema.iconVersions).values({
-          id: record.id, iconId: record.iconId, revision: record.revision ?? 1,
-          json: JSON.stringify(record),
-          createdAt: Date.parse(record.createdAt) || Date.now(),
-        });
-      }
-      for (const im of images) await saveImageRow(db, im as unknown as ImageRecord);
-      for (const p of packages) {
-        const record = p as unknown as PackageRecord;
-        await db.insert(schema.packages).values({
-          id: record.id, json: JSON.stringify(record),
-          createdAt: Date.parse(record.createdAt) || Date.now(),
-        });
-      }
-      for (const r of releases) {
-        const record = r as unknown as ReleaseRecord;
-        await db.insert(schema.releases).values({
-          id: record.id, packageId: record.packageId, version: record.version,
-          json: JSON.stringify(record),
-          createdAt: Date.parse(record.createdAt) || Date.now(),
-        });
-      }
-      for (const p of presets) await savePresetRow(db, p as unknown as StylePreset);
-      const providerIds = new Set<string>();
-      for (const p of providersIn) {
-        const pub = p as unknown as Record<string, unknown>;
-        if (typeof pub["id"] !== "string") continue;
-        const record: ProviderRecord = {
-          id: pub["id"] as string,
-          displayName: String(pub["displayName"] ?? "Provider"),
-          providerType: pub["providerType"] === "mock" ? "mock" : "openai-compatible",
-          baseUrl: typeof pub["baseUrl"] === "string" &&
-            validateBaseUrl(pub["baseUrl"] as string).ok
-            ? validateBaseUrl(pub["baseUrl"] as string).normalized : "",
-          apiKey: "",
-          defaultModel: String(pub["defaultModel"] ?? ""),
-          enabled: pub["enabled"] !== false,
-          timeoutMs: typeof pub["timeoutMs"] === "number" ? pub["timeoutMs"] as number : 30000,
-          capabilities: (pub["capabilities"] as ProviderRecord["capabilities"]) ?? defaultCapabilities(now()),
-          createdAt: String(pub["createdAt"] ?? now()),
-          updatedAt: now(),
-        };
-        providerIds.add(record.id);
-        await saveProviderRow(db, record);
-      }
-      const routingIn = Array.isArray(root["routing"])
-        ? (root["routing"] as RoutingEntry[]) : [];
-      const routing = routingIn.map((r) => ({
-        task: r.task,
-        providerId: providerIds.has(r.providerId) ? r.providerId : "",
-        model: String(r.model ?? ""),
-      }));
-      const limitsIn = root["spendLimits"] as Partial<SpendLimits> | undefined;
-      const spendLimits: SpendLimits = {
-        maxCallsPerJob: Math.min(500, Math.max(1, limitsIn?.maxCallsPerJob ?? DEFAULT_SPEND_LIMITS.maxCallsPerJob)),
-        maxCallsPerDay: Math.min(10000, Math.max(1, limitsIn?.maxCallsPerDay ?? DEFAULT_SPEND_LIMITS.maxCallsPerDay)),
-        maxCallsPerProviderPerDay: Math.min(10000, Math.max(1, limitsIn?.maxCallsPerProviderPerDay ?? DEFAULT_SPEND_LIMITS.maxCallsPerProviderPerDay)),
-        maxTokensPerCall: Math.min(200000, Math.max(64, limitsIn?.maxTokensPerCall ?? DEFAULT_SPEND_LIMITS.maxTokensPerCall)),
+      // Commit satu dokumen IndexedDB; sampai transaksi selesai, pembaca tetap
+      // melihat snapshot lama dan kegagalan tidak menukar cache.
+      const replacements: Record<string, Row[]> = {
+        [schema.collections.__table]: backupRows(collections, (record) => ({
+          id: record["id"], json: JSON.stringify(record), createdAt: backupDate(record["createdAt"], "koleksi.createdAt"),
+        })),
+        [schema.icons.__table]: icons.map((value) => {
+          const icon = value as unknown as IconRecord;
+          return {
+            id: icon.id, collectionId: icon.collectionId, name: icon.name,
+            canonicalHash: icon.canonicalHash, deletedAt: icon.deletedAt ? Date.parse(icon.deletedAt) : null,
+            json: JSON.stringify(icon), updatedAt: Date.parse(icon.updatedAt),
+          };
+        }),
+        [schema.iconVersions.__table]: backupRows(versions, (record) => ({
+          id: record["id"], iconId: record["iconId"], revision: record["revision"],
+          json: JSON.stringify(record), createdAt: backupDate(record["createdAt"], "versi.createdAt"),
+        })),
+        [schema.images.__table]: images.map((value) => {
+          const image = value as unknown as ImageRecord;
+          return {
+            id: image.id, name: image.name, kind: image.kind,
+            deletedAt: image.deletedAt ? Date.parse(image.deletedAt) : null,
+            json: JSON.stringify(image), createdAt: Date.parse(image.createdAt), updatedAt: Date.parse(image.updatedAt),
+          };
+        }),
+        [schema.packages.__table]: backupRows(packages, (record) => ({
+          id: record["id"], json: JSON.stringify(record), createdAt: backupDate(record["createdAt"], "paket.createdAt"),
+        })),
+        [schema.releases.__table]: backupRows(releases, (record) => ({
+          id: record["id"], packageId: record["packageId"], version: record["version"],
+          json: JSON.stringify(record), createdAt: backupDate(record["createdAt"], "rilis.createdAt"),
+        })),
+        [schema.aiPresets.__table]: presets.map((record) => ({
+          id: record["id"], json: JSON.stringify(record), createdAt: backupDate(record["createdAt"], "preset.createdAt"),
+        })),
+        [schema.aiProviders.__table]: [],
       };
-      await saveSettings(db, {
+      const normalizedProviders: ProviderRecord[] = providersIn.map((pub) => ({
+        id: pub["id"] as string,
+        displayName: String(pub["displayName"] ?? "Provider"),
+        providerType: pub["providerType"] === "mock" ? "mock" : "openai-compatible",
+        baseUrl: typeof pub["baseUrl"] === "string" && validateBaseUrl(pub["baseUrl"]).ok
+          ? validateBaseUrl(pub["baseUrl"]).normalized : "",
+        apiKey: "",
+        defaultModel: String(pub["defaultModel"] ?? ""),
+        enabled: pub["enabled"] !== false,
+        timeoutMs: typeof pub["timeoutMs"] === "number" ? pub["timeoutMs"] : 30000,
+        capabilities: isBackupRecord(pub["capabilities"])
+          ? pub["capabilities"] as ProviderRecord["capabilities"] : defaultCapabilities(now()),
+        createdAt: String(pub["createdAt"]), updatedAt: now(),
+      }));
+      replacements[schema.aiProviders.__table] = normalizedProviders.map((provider) => ({
+        id: provider.id, json: JSON.stringify(provider), createdAt: Date.parse(provider.createdAt),
+      }));
+      const restoredProviderIds = new Set(normalizedProviders.map((provider) => provider.id));
+      const routingIn = (root["routing"] as RoutingEntry[] | undefined) ?? [];
+      const routing = routingIn.map((entry) => ({
+        task: entry.task, providerId: restoredProviderIds.has(entry.providerId) ? entry.providerId : "", model: entry.model,
+      }));
+      const limitsIn = isBackupRecord(root["spendLimits"]) ? root["spendLimits"] as Partial<SpendLimits> : {};
+      const spendLimits: SpendLimits = {
+        maxCallsPerJob: Math.min(500, Math.max(1, limitsIn.maxCallsPerJob ?? DEFAULT_SPEND_LIMITS.maxCallsPerJob)),
+        maxCallsPerDay: Math.min(10000, Math.max(1, limitsIn.maxCallsPerDay ?? DEFAULT_SPEND_LIMITS.maxCallsPerDay)),
+        maxCallsPerProviderPerDay: Math.min(10000, Math.max(1, limitsIn.maxCallsPerProviderPerDay ?? DEFAULT_SPEND_LIMITS.maxCallsPerProviderPerDay)),
+        maxTokensPerCall: Math.min(200000, Math.max(64, limitsIn.maxTokensPerCall ?? DEFAULT_SPEND_LIMITS.maxTokensPerCall)),
+      };
+      const nextSettings: StudioSettings = {
         projectName: typeof root["projectName"] === "string" && root["projectName"]
-          ? root["projectName"] as string : "Project Ikon Saya",
-        m2Seeded: true,
-        m3Seeded: true,
-        routing,
-        spendLimits,
-      });
-      await refreshLint(db);
-      report.push(
+          ? root["projectName"] : "Project Ikon Saya",
+        m2Seeded: true, m3Seeded: true, routing, spendLimits,
+      };
+      replacements[schema.settings.__table] = [{ id: 1, json: JSON.stringify(nextSettings) }];
+      const nextIcons = icons as unknown as IconRecord[];
+      const nextCollections = collections as unknown as CollectionRecord[];
+      for (const icon of nextIcons) {
+        const cfg = nextCollections.find((collection) => collection.id === icon.collectionId)!;
+        const lint = lintIcon(icon, cfg, nextIcons.filter((other) => !other.deletedAt).map((other) => ({
+          id: other.id, name: other.name, hash: other.canonicalHash, aliases: other.metadata.aliases,
+        })), { selfId: icon.id });
+        icon.lint = lint;
+        icon.lintStatus = lintStatus(lint);
+      }
+      replacements[schema.icons.__table] = nextIcons.map((icon) => ({
+        id: icon.id, collectionId: icon.collectionId, name: icon.name, canonicalHash: icon.canonicalHash,
+        deletedAt: icon.deletedAt ? Date.parse(icon.deletedAt) : null,
+        json: JSON.stringify(icon), updatedAt: Date.parse(icon.updatedAt),
+      }));
+      const resultSummary =
         `Dipulihkan: ${collections.length} koleksi, ${icons.length} ikon, ${versions.length} versi, ` +
         `${images.length} gambar/ilustrasi, ${packages.length} paket, ${releases.length} rilis, ` +
-        `${presets.length} preset, ${providerIds.size} provider (tanpa key — isi ulang di Settings).`,
-      );
-      await addAudit(db, "backup-restore", report.join(" "));
+        `${presets.length} preset, ${restoredProviderIds.size} provider (tanpa key — isi ulang di Settings).`;
+      const auditId = uid();
+      const auditRow = {
+        id: auditId,
+        json: JSON.stringify({ id: auditId, at: now(), type: "backup-restore", detail: resultSummary }),
+        createdAt: Date.now(),
+      };
+      await replaceStoreAtomically((current) => ({
+        ...current,
+        ...replacements,
+        [schema.auditLog.__table]: [...(current[schema.auditLog.__table] ?? []), auditRow],
+      }));
+      report.push(resultSummary);
       ctx.invalidateQueries();
       return { ok: true, message: "Restore selesai. Isi ulang API key provider di Settings bila memakai provider nyata.", report };
     },
@@ -3566,7 +3677,7 @@ interface ImagesBuildPlan {
   ok: boolean;
   message: string;
   pkg: PackageRecord;
-  assets: ImageRecord[];
+  assets: ImageMetadata[];
   gates: VerificationGate[];
   diff: ReleaseDiff;
   suggestion: { bump: string; reason: string };
@@ -3590,10 +3701,8 @@ async function planImagesBuild(
   const pkg = packages.find((p) => p.id === packageId);
   if (!pkg) return empty("Paket tidak ditemukan.");
   if (pkg.kind !== "images") return empty("Paket ini bukan paket images.");
-  const images = await loadImages(db);
-  const assets = (pkg.imageAssetIds ?? [])
-    .map((id) => images.find((i) => i.id === id && !i.deletedAt))
-    .filter((a): a is ImageRecord => Boolean(a));
+  const imageMetadata = await loadImageMetadata(db);
+  const assets = imageMetadata.filter((image) => (pkg.imageAssetIds ?? []).includes(image.id) && !image.deletedAt);
   if (!assets.length) return empty("Tidak ada aset gambar aktif terpilih untuk paket ini.");
   const sheets = assets.filter((a) => a.kind === "source-sheet");
   if (sheets.length) {
@@ -3627,6 +3736,7 @@ async function planImagesBuild(
 
   const entries: Record<string, ManifestEntry> = {};
   const expectedFiles: string[] = [];
+  const images = imageMetadata;
   for (const asset of assets) {
     const sheet = asset.sourceAssetId
       ? images.find((i) => i.id === asset.sourceAssetId)
@@ -3653,9 +3763,13 @@ async function planImagesBuild(
   const releases = (await loadReleases(db)).filter((r) => r.packageId === pkg.id);
   const prev = releases[0] ?? null;
   const snapshot: Snapshot = {};
+  const originals = await loadImages(db, assets.filter((asset) => asset.kind !== "illustration").map((asset) => asset.id));
   for (const asset of assets) {
+    const fullAsset = originals.find((image) => image.id === asset.id);
     snapshot[asset.id] = {
-      name: asset.name, canonicalHash: assetContentHash(asset, ""), aliases: [],
+      name: asset.name,
+      canonicalHash: asset.kind === "illustration" ? assetContentHash(asset as ImageRecord, "") : assetContentHash(fullAsset!, ""),
+      aliases: [],
     };
   }
   const diff = diffSnapshots(prev?.snapshot ?? null, snapshot);
