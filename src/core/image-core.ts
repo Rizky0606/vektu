@@ -1180,7 +1180,7 @@ export function codegenImagesPackageText(
   const pkgJson: Record<string, unknown> = {
     name: full,
     version,
-    description: "Paket gambar dibangkitkan oleh Glyffa (manifest + wrapper picture/srcset).",
+    description: "Paket gambar dibangkitkan oleh Vektu (manifest + wrapper picture/srcset).",
     license: cfg.license || "UNLICENSED",
     keywords: cfg.keywords,
     type: "module",
@@ -1203,7 +1203,7 @@ export function codegenImagesPackageText(
   if (cfg.repository) pkgJson["repository"] = { type: "git", url: cfg.repository };
   const readme = `# ${full}
 
-Paket gambar v${version}, dibangkitkan oleh Glyffa (generator ${GENERATOR_VERSION}).
+Paket gambar v${version}, dibangkitkan oleh Vektu (generator ${GENERATOR_VERSION}).
 Aset gambar TIDAK ditanam di bundel JS: wrapper merender \`<picture>\` + \`srcset\` yang menunjuk
 file di \`images/<name>/<width>.<format>\` (atau \`svg/<name>.svg\`) relatif terhadap \`baseUrl\`.
 

@@ -206,3 +206,4 @@ input[type="range"] { accent-color: var(--accent); }
 /* Safe-area untuk standalone (pengganti plugin safe-area versi Space). */
 .pt-safe { padding-top: env(safe-area-inset-top, 0px); }
 .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.bottom-safe-offset-4 { bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem); }

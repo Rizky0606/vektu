@@ -1,4 +1,4 @@
-// Inti murni Glyffa (M1+M2): IconNode, sanitizer allowlist,
+// Inti murni Vektu (M1+M2): IconNode, sanitizer allowlist,
 // normalisasi, token tema light/dark + cek kontras, linter L001–L015,
 // serialisasi kanonik, codegen paket
 // (react/vue/angular/svelte/web-components/static/iconify), diff/semver/changelog, dan ZIP store.
@@ -2150,7 +2150,7 @@ function readmeText(pkg: PackageCfg, target: Target, icons: CodegenIcon[], versi
   const themeSection = multi.length
     ? `\n## Tema light/dark\n\nIkon stroke/fill mengikuti \`currentColor\` (prop \`color\`). Ikon multicolor (${multi.length} di paket ini) memakai token CSS variable per warna: \`--icon-c1\`, \`--icon-c2\`, ... dengan nilai bawaan terang dan gelap yang sudah disesuaikan kontrasnya (warna gelap diterangkan untuk latar gelap, warna nyaris-putih digelapkan untuk latar terang). Timpa token dari CSS kamu, mis. \`.dark { --icon-c1: #f5f5f5; }\` — urutan token mengikuti kemunculan pertama warna di ikon. ${themeNote}\n`
     : `\n## Tema light/dark\n\nSemua ikon di paket ini berbasis \`currentColor\`: atur prop \`color\` atau CSS \`color\` pada pembungkus, ikon otomatis mengikuti mode terang/gelap tema kamu.\n`;
-  return `# ${full}\n\nPaket ikon v${version}, dibangkitkan oleh Glyffa (generator ${GENERATOR_VERSION}) dari IconNode ternormalisasi.\n\n## Instalasi\n\n\`\`\`bash\nnpm install ${full}\n\`\`\`\n\n## Penggunaan\n\n${usage}\n\n## Props (react/vue/angular/svelte; web-components memakai atribut size/color/stroke-width/title)\n\n| Prop | Tipe | Default | Catatan |\n|---|---|---|---|\n| size | number \\| string | ${pkg.defaults.size} | width & height |\n| color | string | ${JSON.stringify(pkg.defaults.color)} | gaya stroke → stroke, fill → fill; multicolor memakai token tema (lihat bawah) |\n| strokeWidth | number \\| string | ${pkg.defaults.strokeWidth} | hanya gaya stroke |\n| className/class | string | — | diteruskan ke elemen svg |\n| title | string | — | menambah <title> + role="img"; tanpa title ikon aria-hidden (dekoratif) |\n${themeSection}\n## Ikon (${icons.length})\n\n${icons.map((i) => `- \`${i.name}\` (${i.style})`).join("\n")}\n`;
+  return `# ${full}\n\nPaket ikon v${version}, dibangkitkan oleh Vektu (generator ${GENERATOR_VERSION}) dari IconNode ternormalisasi.\n\n## Instalasi\n\n\`\`\`bash\nnpm install ${full}\n\`\`\`\n\n## Penggunaan\n\n${usage}\n\n## Props (react/vue/angular/svelte; web-components memakai atribut size/color/stroke-width/title)\n\n| Prop | Tipe | Default | Catatan |\n|---|---|---|---|\n| size | number \\| string | ${pkg.defaults.size} | width & height |\n| color | string | ${JSON.stringify(pkg.defaults.color)} | gaya stroke → stroke, fill → fill; multicolor memakai token tema (lihat bawah) |\n| strokeWidth | number \\| string | ${pkg.defaults.strokeWidth} | hanya gaya stroke |\n| className/class | string | — | diteruskan ke elemen svg |\n| title | string | — | menambah <title> + role="img"; tanpa title ikon aria-hidden (dekoratif) |\n${themeSection}\n## Ikon (${icons.length})\n\n${icons.map((i) => `- \`${i.name}\` (${i.style})`).join("\n")}\n`;
 }
 
 function packageJson(pkg: PackageCfg, target: Target, version: string): string {
@@ -2158,7 +2158,7 @@ function packageJson(pkg: PackageCfg, target: Target, version: string): string {
   const base: Record<string, unknown> = {
     name: full,
     version,
-    description: `Paket ikon ${target} dibangkitkan oleh Glyffa.`,
+    description: `Paket ikon ${target} dibangkitkan oleh Vektu.`,
     license: pkg.license || "UNLICENSED",
     keywords: pkg.keywords,
     sideEffects: false,
@@ -2807,7 +2807,7 @@ export async function readZipSvgs(
 
 export function seedIcons(): IconCore[] {
   const meta = (tags: string[], categories: string[]): IconMeta =>
-    emptyMeta({ tags, categories, license: "MIT", source: "manual (contoh bawaan)", author: "Glyffa" });
+    emptyMeta({ tags, categories, license: "MIT", source: "manual (contoh bawaan)", author: "Vektu" });
   const mk = (name: string, node: IconNode[], tags: string[], categories: string[]): IconCore => ({
     name, style: "stroke", viewBox: "0 0 24 24", node, metadata: meta(tags, categories),
   });

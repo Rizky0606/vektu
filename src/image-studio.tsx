@@ -443,24 +443,26 @@ function ImageDetail({
                   Ilustrasi SVG disimpan sebagai IconNode; file svg/ dibuat saat build paket images.
                 </p>
               ) : (
-                <table className="mt-2 w-full text-left text-sm">
-                  <thead><tr className="text-xs text-[var(--dim)]"><th className="py-1">Jenis</th><th>Format</th><th>Ukuran</th><th>Byte</th><th /></tr></thead>
-                  <tbody>
-                    {image.variants.map((v, i) => (
-                      <tr key={i} className="border-t border-[var(--border)]">
-                        <td className="py-1.5 font-medium">{v.kind}{v.kind === "original" ? " (immutable)" : ""}</td>
-                        <td>{v.format}</td>
-                        <td>{v.width}×{v.height}</td>
-                        <td>{formatBytes(v.bytes)}</td>
-                        <td>
-                          <a className="underline" href={v.dataUrl} download={`${image.name}-${v.kind}.${v.format === "jpeg" ? "jpg" : v.format}`}>
-                            Unduh
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full min-w-[480px] text-left text-sm">
+                    <thead><tr className="text-xs text-[var(--dim)]"><th className="py-1">Jenis</th><th>Format</th><th>Ukuran</th><th>Byte</th><th /></tr></thead>
+                    <tbody>
+                      {image.variants.map((v, i) => (
+                        <tr key={i} className="border-t border-[var(--border)]">
+                          <td className="py-1.5 font-medium">{v.kind}{v.kind === "original" ? " (immutable)" : ""}</td>
+                          <td>{v.format}</td>
+                          <td>{v.width}×{v.height}</td>
+                          <td>{formatBytes(v.bytes)}</td>
+                          <td>
+                            <a className="underline" href={v.dataUrl} download={`${image.name}-${v.kind}.${v.format === "jpeg" ? "jpg" : v.format}`}>
+                              Unduh
+                            </a>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
               <p className="mt-2 text-xs text-[var(--dim)]">
                 Varian web/thumbnail adalah re-encode Canvas: metadata EXIF sensitif tidak ikut tersalin.

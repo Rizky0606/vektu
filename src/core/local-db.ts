@@ -1,4 +1,4 @@
-// Lapisan penyimpanan lokal Glyffa (standalone, local-first).
+// Lapisan penyimpanan lokal Vektu (standalone, local-first).
 //
 // Di versi Space, logika yang sama berjalan sebagai server actions di atas
 // SQLite (Drizzle). Di sini actions.ts yang sama persis berjalan di browser:
@@ -6,7 +6,7 @@
 // shim query-builder kecil (select/insert/update/delete + where eq +
 // orderBy asc/desc + limit) di atas tabel baris JSON yang dipersist ke
 // IndexedDB. Seluruh data — termasuk API key BYOK yang diisi pengguna —
-// hanya hidup di browser pengguna; tidak ada server Glyffa.
+// hanya hidup di browser pengguna; tidak ada server Vektu.
 
 import { z } from "zod";
 
@@ -545,12 +545,12 @@ async function writeLogicalStore(db: IDBDatabase, previous: Store, next: Store, 
 function storageError(state: StorageState, detail: unknown): Error {
   const reason = detail instanceof Error ? detail.message : String(detail);
   const message = state === "unavailable"
-    ? "IndexedDB tidak tersedia. Data Glyffa tidak dapat dimuat atau disimpan di perangkat ini."
+    ? "IndexedDB tidak tersedia. Data Vektu tidak dapat dimuat atau disimpan di perangkat ini."
     : state === "read-failure"
-      ? `Data Glyffa tidak dapat dibaca dari IndexedDB. Tidak ada perubahan yang disimpan. (${reason})`
+      ? `Data Vektu tidak dapat dibaca dari IndexedDB. Tidak ada perubahan yang disimpan. (${reason})`
       : state === "migration-failure"
         ? `Migrasi penyimpanan gagal; sumber lama tetap aman. (${reason})`
-        : `Data Glyffa tidak dapat disimpan ke IndexedDB. Perubahan belum tersimpan. (${reason})`;
+        : `Data Vektu tidak dapat disimpan ke IndexedDB. Perubahan belum tersimpan. (${reason})`;
   setStorageStatus(state, message);
   return new Error(message, { cause: detail });
 }

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Glyffa — studio ikon & aset local-first: sanitizer SVG allowlist, linter, dukungan light/dark, codegen paket multi-framework, pipeline gambar, dan generate AI BYOK. Data tersimpan di IndexedDB browser.",
+  "description": "Vektu — studio ikon & aset local-first: sanitizer SVG allowlist, linter, dukungan light/dark, codegen paket multi-framework, pipeline gambar, dan generate AI BYOK. Data tersimpan di IndexedDB browser.",
   "engines": {
     "node": ">=20"
   },

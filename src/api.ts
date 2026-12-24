@@ -1,6 +1,6 @@
-// Klien API lokal Glyffa: memanggil handler action yang sama dengan versi
+// Klien API lokal Vektu: memanggil handler action yang sama dengan versi
 // Space, langsung di browser, dengan validasi Zod request/response yang sama.
-// Tidak ada jaringan ke server Glyffa; satu-satunya panggilan keluar adalah
+// Tidak ada jaringan ke server Vektu; satu-satunya panggilan keluar adalah
 // ke provider AI pilihan pengguna (BYOK) dari dalam handler generate.
 
 import type { z } from "zod";

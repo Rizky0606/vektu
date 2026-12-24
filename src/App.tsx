@@ -1,4 +1,4 @@
-// Glyffa — M1+M2+M3 (v1.0) sesuai dokumen v3.
+// Vektu — M1+M2+M3 (v1.0) sesuai dokumen v3.
 // UI bahasa Indonesia, desktop-first, dark-friendly.
 // Ikon SELALU dirender dari IconNode (allowlist), tidak pernah dari string
 // SVG pengguna.
@@ -270,9 +270,9 @@ export function App() {
         {/* Sidebar desktop — gaya Stitch: logo IS, indikator vertikal, Pengaturan di bawah */}
         <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg)] px-4 py-6 lg:flex">
           <div className="flex items-center gap-2.5 px-2">
-            <span aria-hidden="true" className="font-display flex h-10 w-10 items-center justify-center rounded bg-[var(--accent)] text-base font-bold text-[var(--on-accent)]">G</span>
+            <span aria-hidden="true" className="font-display flex h-10 w-10 items-center justify-center rounded bg-[var(--accent)] text-base font-bold text-[var(--on-accent)]">V</span>
             <span className="min-w-0">
-              <span className="font-display block truncate text-xl font-bold leading-tight">Glyffa</span>
+              <span className="font-display block truncate text-xl font-bold leading-tight">Vektu</span>
               <span className="mono block truncate text-[11px] text-[var(--dim)]">{data?.projectName ?? "Memuat…"}</span>
             </span>
           </div>
@@ -358,8 +358,8 @@ export function App() {
           <header className="sticky top-0 z-20 border-b border-[var(--border)] bg-[var(--bg)]/95 px-4 pt-safe backdrop-blur sm:px-6">
             <div className="flex min-h-16 flex-wrap items-center gap-3 py-2.5">
               <p className="font-display flex items-center gap-2 text-base font-bold lg:hidden">
-                <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-xs font-bold text-[var(--on-accent)]">G</span>
-                Glyffa
+                <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent)] text-xs font-bold text-[var(--on-accent)]">V</span>
+                Vektu
               </p>
               <div className="relative order-3 w-full sm:order-1 sm:w-auto sm:max-w-[560px] sm:flex-1">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--dim)]"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
@@ -401,14 +401,14 @@ export function App() {
               </div>
             </div>
             {/* Nav mobile */}
-            <nav aria-label="Navigasi utama" className="flex flex-wrap gap-1.5 pb-3 lg:hidden">
+            <nav aria-label="Navigasi utama" tabIndex={0} className="flex flex-nowrap gap-1.5 overflow-x-auto overscroll-x-contain pb-3 lg:hidden">
               {NAV.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setView(item.id)}
                   aria-current={view === item.id ? "page" : undefined}
-                  className={`rounded border px-3 py-1.5 text-sm font-medium ${
+                  className={`shrink-0 rounded border px-3 py-1.5 text-sm font-medium ${
                     view === item.id
                       ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
                       : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
@@ -1013,8 +1013,8 @@ function Library({
                         : "border-[var(--border)] hover:border-[var(--accent)]"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                         {icon.lint.length > 0 ? (
                           <Badge tone={icon.lintStatus === "error" ? "err" : "warn"}>{icon.lint[0]?.id}</Badge>
                         ) : (
@@ -1024,7 +1024,7 @@ function Library({
                           <Badge tone="warn">kontras</Badge>
                         )}
                       </span>
-                      <span className="flex items-center gap-1">
+                      <span className="ml-auto flex shrink-0 items-center gap-1">
                         <label className="flex items-center" title="Pilih untuk aksi massal">
                           <input
                             type="checkbox"
@@ -1479,7 +1479,7 @@ function IconInspector({
         Inspektor Anatomi &amp; Token SVG · {collection?.name ?? "—"} · revisi {icon.revision}
       </p>
 
-      <div className="mt-5 flex gap-6 border-b border-[var(--border)]" role="tablist" aria-label="Tab inspektor ikon">
+      <div className="mt-5 flex flex-wrap gap-x-4 gap-y-1 border-b border-[var(--border)]" role="tablist" aria-label="Tab inspektor ikon">
         {([
           ["properti", "Properti & Transformasi"],
           ["riwayat", "Riwayat Versi"],
@@ -1490,7 +1490,7 @@ function IconInspector({
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`-mb-px whitespace-nowrap border-b-2 pb-2.5 text-sm ${
+            className={`-mb-px min-w-0 whitespace-normal border-b-2 pb-2.5 text-left text-sm ${
               tab === id
                 ? "border-[var(--accent)] font-semibold text-[var(--accent)]"
                 : "border-transparent font-medium text-[var(--text)] hover:text-[var(--accent)]"
@@ -2436,11 +2436,11 @@ function Playground({ data, notify }: { data: StudioState; notify: (m: string) =
   const selected = icons.find((i) => i.name === selectedName) ?? icons[0];
   const pkg = data.packages.find((p) => p.collectionId === collection?.id && p.kind !== "images");
   const comp = selected ? componentName(selected.name, pkg?.prefix ?? "", pkg?.suffix ?? "") : "Heart";
-  const reactPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "react") : "@glyffa/react";
-  const vuePkg = pkg ? targetPackageName(pkg.name, pkg.scope, "vue") : "@glyffa/vue";
-  const angularPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "angular") : "@glyffa/angular";
-  const sveltePkg = pkg ? targetPackageName(pkg.name, pkg.scope, "svelte") : "@glyffa/svelte";
-  const wcPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "web-components") : "@glyffa/wc";
+  const reactPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "react") : "@vektu/react";
+  const vuePkg = pkg ? targetPackageName(pkg.name, pkg.scope, "vue") : "@vektu/vue";
+  const angularPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "angular") : "@vektu/angular";
+  const sveltePkg = pkg ? targetPackageName(pkg.name, pkg.scope, "svelte") : "@vektu/svelte";
+  const wcPkg = pkg ? targetPackageName(pkg.name, pkg.scope, "web-components") : "@vektu/wc";
   const selector = pkg ? angularSelector(pkg) : "app-icon";
   const wcTag = selected ? webComponentTag(pkg ?? { prefix: "" } as PackageRecord, selected.name) : "icon-heart";
   const dataName = selected
@@ -2865,14 +2865,14 @@ function Packages({
   const gateOk = draftUnknown.length === 0 && lintBad.length === 0;
   const latestRelease = data.releases[0];
   const targetCards: { id: string; name: string; pkgName: string; format: string; count: string; glyph: string }[] = [
-    { id: "react", name: "React", pkgName: "@glyffa/react", format: "ESM / CJS", count: `${activeIcons.length} ikon`, glyph: "M8 6 3 12l5 6M16 6l5 6-5 6" },
-    { id: "vue", name: "Vue", pkgName: "@glyffa/vue", format: "Vue 3 SFC", count: `${activeIcons.length} ikon`, glyph: "M4 5l8 9 8-9M8 5l4 4.5L16 5" },
-    { id: "angular", name: "Angular", pkgName: "@glyffa/angular", format: "Standalone", count: `${activeIcons.length} ikon`, glyph: "M12 3l8 4.5v9L12 21l-8-4.5v-9z" },
-    { id: "svelte", name: "Svelte", pkgName: "@glyffa/svelte", format: "Svelte 5", count: `${activeIcons.length} ikon`, glyph: "M13 3 5 13h5l-1 8 8-10h-5z" },
-    { id: "web-components", name: "Web Components", pkgName: "@glyffa/wc", format: "Custom Elem", count: `${activeIcons.length} ikon`, glyph: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
-    { id: "static", name: "Static SVG", pkgName: "@glyffa/svg", format: "SVGO Clean", count: `${activeIcons.length} ikon`, glyph: "M9 9h11v11H9zM5 15H4V4h11v1" },
-    { id: "iconify", name: "Iconify", pkgName: "@glyffa/iconify", format: "JSON Set", count: `${activeIcons.length} ikon`, glyph: "M8 4H6a2 2 0 0 0-2 2v2M16 4h2a2 2 0 0 1 2 2v2M8 20H6a2 2 0 0 1-2-2v-2M16 20h2a2 2 0 0 0 2-2v-2" },
-    { id: "images", name: "Paket Images", pkgName: "@glyffa/images", format: "PNG / WebP", count: `${activeSheets.length} sheet`, glyph: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4M9 9h.01" },
+    { id: "react", name: "React", pkgName: "@vektu/react", format: "ESM / CJS", count: `${activeIcons.length} ikon`, glyph: "M8 6 3 12l5 6M16 6l5 6-5 6" },
+    { id: "vue", name: "Vue", pkgName: "@vektu/vue", format: "Vue 3 SFC", count: `${activeIcons.length} ikon`, glyph: "M4 5l8 9 8-9M8 5l4 4.5L16 5" },
+    { id: "angular", name: "Angular", pkgName: "@vektu/angular", format: "Standalone", count: `${activeIcons.length} ikon`, glyph: "M12 3l8 4.5v9L12 21l-8-4.5v-9z" },
+    { id: "svelte", name: "Svelte", pkgName: "@vektu/svelte", format: "Svelte 5", count: `${activeIcons.length} ikon`, glyph: "M13 3 5 13h5l-1 8 8-10h-5z" },
+    { id: "web-components", name: "Web Components", pkgName: "@vektu/wc", format: "Custom Elem", count: `${activeIcons.length} ikon`, glyph: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" },
+    { id: "static", name: "Static SVG", pkgName: "@vektu/svg", format: "SVGO Clean", count: `${activeIcons.length} ikon`, glyph: "M9 9h11v11H9zM5 15H4V4h11v1" },
+    { id: "iconify", name: "Iconify", pkgName: "@vektu/iconify", format: "JSON Set", count: `${activeIcons.length} ikon`, glyph: "M8 4H6a2 2 0 0 0-2 2v2M16 4h2a2 2 0 0 1 2 2v2M8 20H6a2 2 0 0 1-2-2v-2M16 20h2a2 2 0 0 0 2-2v-2" },
+    { id: "images", name: "Paket Images", pkgName: "@vektu/images", format: "PNG / WebP", count: `${activeSheets.length} sheet`, glyph: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4M9 9h.01" },
   ];
   const openTarget = (targetId: string) => {
     const existing = data.packages.find((p) =>
@@ -3642,7 +3642,7 @@ function Settings({
           <p className="eyebrow">Konfigurasi Sistem</p>
           <h1 className="page-title mt-1.5">Pengaturan</h1>
           <p className="mt-1.5 text-[15px] text-[var(--dim)]">
-            Kelola kunci API BYOK, batas pemakaian harian, pencadangan lokal, serta diagnostik sistem Glyffa.
+            Kelola kunci API BYOK, batas pemakaian harian, pencadangan lokal, serta diagnostik sistem Vektu.
           </p>
         </span>
         <span className="mono rounded border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[13px] text-[var(--dim)]">
@@ -3714,7 +3714,7 @@ function Settings({
         <p className="mt-3 text-sm text-[var(--dim)]">
           Non-goals eksplisit dokumen (PRODUCT_VISION §7, ADR-019): 3D, animasi timeline, editor vektor penuh,
           marketplace, dan kolaborasi real-time — tidak dibuat di aplikasi ini. Versi standalone
-          Glyffa berjalan local-first di browser (Vite + React + TypeScript, data di IndexedDB),
+          Vektu berjalan local-first di browser (Vite + React + TypeScript, data di IndexedDB),
           tanpa server, akun, atau sinkronisasi. Backup/restore JSON tersedia di bawah (tanpa API key).
         </p>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[var(--dim)]">

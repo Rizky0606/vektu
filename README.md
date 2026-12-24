@@ -1,11 +1,11 @@
-# Glyffa
+# Vektu
 
 Studio ikon & aset **local-first** di browser: impor SVG lewat sanitizer
 allowlist, linter L001–L015 (termasuk cek kontras light/dark), dukungan tema
 light/dark untuk semua koleksi, playground, codegen paket multi-framework,
 pipeline gambar, dan generate ikon AI dengan key milikmu sendiri (BYOK).
 
-Tidak ada server Glyffa dan tidak ada akun. Seluruh data — koleksi, ikon,
+Tidak ada server Vektu dan tidak ada akun. Seluruh data — koleksi, ikon,
 gambar, paket, rilis, preset, dan API key BYOK — tersimpan di **IndexedDB
 browser** tempat aplikasi dibuka.
 
@@ -25,7 +25,7 @@ npm run verify:consumers  # fixture package terisolasi, packed/installed di temp
 `verify:consumers` menghasilkan paket fixture memakai codegen aplikasi, mem-pack
 lalu meng-install tarball ke project consumer sementara. Toolchain React/Vue,
 Angular/ng-packagr, Svelte, Vite, Playwright/Chromium, dan Iconify dipin di
-`scripts/consumer-fixture/`, terpisah dari dependency runtime Glyffa; bila
+`scripts/consumer-fixture/`, terpisah dari dependency runtime Vektu; bila
 diperlukan, runner memasangnya di sana. Run ini memeriksa typecheck dan SSR
 React/Vue (termasuk gambar raster dan SVG-only), build + SSR Svelte, build +
 consumer Angular, output Web Components di browser, static SVG/sprite dengan
@@ -76,7 +76,7 @@ JetBrains Mono terbundel lokal (tanpa CDN).
 
 ## Batasan jujur: standalone vs versi Space
 
-Glyffa lahir sebagai Space fullstack (server actions + database server).
+Vektu lahir sebagai Space fullstack (server actions + database server).
 Versi standalone ini menjalankan logika yang sama persis di browser, dengan
 perbedaan berikut:
 
@@ -88,7 +88,7 @@ perbedaan berikut:
   membacanya. Key tidak ditampilkan utuh di UI dan tidak masuk
   log/audit/backup, tetapi perlakukan browser ini sebagai brankasnya.
 - **Panggilan AI langsung dari browser ke provider**, jadi provider harus
-  mengizinkan CORS dari origin tempat Glyffa di-host. Sebagian provider
+  mengizinkan CORS dari origin tempat Vektu di-host. Sebagian provider
   menolak panggilan browser; untuk itu gunakan provider yang mendukung CORS
   atau proxy milikmu sendiri sebagai base URL.
 - **Tidak ada jadwal otomatis.** Di versi Space ada riset tren ikon

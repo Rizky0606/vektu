@@ -67,7 +67,7 @@ function Badge({ tone, children }: { tone: "ok" | "warn" | "err" | "dim"; childr
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className="block">
+    <label className="block min-w-0">
       <span className={labelCls}>{label}</span>
       {children}
     </label>
@@ -150,7 +150,7 @@ function ResultReport({ message, ok, report }: { message: string; ok: boolean; r
   if (!message) return null;
   return (
     <div role={ok ? "status" : "alert"}
-      className={`mt-3 rounded-lg p-3 text-sm ${ok ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--err-bg)] text-[var(--err)]"}`}>
+      className={`mt-3 break-words rounded-lg p-3 text-sm ${ok ? "bg-[var(--ok-bg)] text-[var(--ok)]" : "bg-[var(--err-bg)] text-[var(--err)]"}`}>
       <p className="font-medium">{message}</p>
       {report.length > 0 && (
         <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -195,7 +195,7 @@ export function AiStudio({ data, invalidate, notify, askConfirm, goImport }: AiP
           <p className="eyebrow">Workspace Generatif &amp; Validasi</p>
           <h1 className="page-title mt-1.5">AI Studio &amp; Impor</h1>
         </span>
-        <div className="flex rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-1" role="tablist" aria-label="Mode workspace generatif">
+        <div className="flex max-w-full flex-wrap rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-1" role="tablist" aria-label="Mode workspace generatif">
           <button type="button" role="tab" aria-selected="true" className="rounded border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[15px] font-semibold text-[var(--accent)]">
             AI Studio
           </button>
@@ -223,7 +223,7 @@ export function AiStudio({ data, invalidate, notify, askConfirm, goImport }: AiP
               untuk menguji alur tanpa key — bukan AI sungguhan dan tidak pernah jadi fallback otomatis.
             </p>
             <ul className="mt-3 space-y-1.5 text-sm text-[var(--dim)]">
-              {routingSummary.map((line, i) => <li key={i}>{line}</li>)}
+              {routingSummary.map((line, i) => <li key={i} className="break-words">{line}</li>)}
             </ul>
             <p className="mt-3 text-sm">
               <Badge tone={drafts.length ? "warn" : "dim"}>{drafts.length} draf menunggu tinjauan</Badge>{" "}
@@ -451,7 +451,7 @@ function BatchSection({ data, ai, invalidate, notify }: {
         <PresetCollectionFields ai={ai} data={data} presetId={presetId} setPresetId={setPresetId}
           collectionId={collectionId} setCollectionId={setCollectionId} idPrefix="Batch" />
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-4 sm:col-span-2">
-          <div className="flex items-center justify-between gap-2 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="font-semibold">Spend Guard</span>
             <Badge tone={ai.usageToday.calls < ai.spendLimits.maxCallsPerDay ? "ok" : "err"}>
               {ai.usageToday.calls < ai.spendLimits.maxCallsPerDay ? "Aktif · Aman" : "Batas tercapai"}
@@ -463,7 +463,7 @@ function BatchSection({ data, ai, invalidate, notify }: {
             <div className="h-full rounded-full bg-[var(--accent)]"
               style={{ width: `${Math.min(100, ai.spendLimits.maxCallsPerDay ? (ai.usageToday.calls / ai.spendLimits.maxCallsPerDay) * 100 : 0)}%` }} />
           </div>
-          <div className="mono mt-2 flex justify-between text-[13px] text-[var(--dim)]">
+          <div className="mono mt-2 flex flex-wrap justify-between gap-x-2 text-[13px] text-[var(--dim)]">
             <span>Terpakai {ai.usageToday.calls} / {ai.spendLimits.maxCallsPerDay} panggilan hari ini</span>
             <span>{ai.spendLimits.maxCallsPerDay ? Math.round((ai.usageToday.calls / ai.spendLimits.maxCallsPerDay) * 100) : 0}%</span>
           </div>
@@ -566,10 +566,10 @@ function RedrawSection({ data, ai, invalidate, notify }: {
               ))}
             </select>
           </Field>
-          <div className="flex items-end gap-3">
+          <div className="flex min-w-0 items-end gap-3">
             {thumb && <img src={thumb} alt={selected?.alt || selected?.name || ""} className="h-14 w-14 rounded-lg border border-[var(--border)] object-contain" />}
             {!thumb && <span className="text-xs text-[var(--dim)]">Memuat pratinjau…</span>}
-            <p className="text-sm text-[var(--dim)]">{selected?.alt}</p>
+            <p className="min-w-0 break-words text-sm text-[var(--dim)]">{selected?.alt}</p>
           </div>
           <Field label="Nama ikon hasil (kosong = nama gambar + -flat)">
             <input {...FIELDS.redrawImage.name} aria-label="Nama ikon hasil gambar ulang" className={inputCls} value={name}
@@ -676,28 +676,28 @@ function DraftCard({ draft, data, invalidate, notify, askConfirm }: {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-bold">{draft.name}</h3>
+            <h3 className="break-words font-bold">{draft.name}</h3>
             <Badge tone="warn">draf AI</Badge>
             <Badge tone={draft.lintStatus === "error" ? "err" : draft.lintStatus === "warning" ? "warn" : "ok"}>
               lint {draft.lintStatus}
             </Badge>
           </div>
-          <p className="mt-1 text-sm text-[var(--dim)]">
+          <p className="mt-1 break-words text-sm text-[var(--dim)]">
             Koleksi {collection?.name ?? "?"} · {draft.style} · viewBox {draft.viewBox}
             {lineage ? ` · lineage dari gambar ${lineage.name}` : ""}
           </p>
           {draft.aiInfo && (
-            <p className="mt-1 text-xs text-[var(--dim)]">
+            <p className="mt-1 break-words text-xs text-[var(--dim)]">
               {draft.aiInfo.providerName} · model {draft.aiInfo.model} · preset {draft.aiInfo.presetName}
               {draft.aiInfo.prompt ? ` · prompt: “${draft.aiInfo.prompt}”` : ""}
             </p>
           )}
           {draft.lint.length > 0 && (
             <ul className="mt-1 list-disc pl-5 text-xs text-[var(--dim)]">
-              {draft.lint.map((l, i) => <li key={i}>{l.id} ({l.severity}): {l.message}</li>)}
+              {draft.lint.map((l, i) => <li key={i} className="break-words">{l.id} ({l.severity}): {l.message}</li>)}
             </ul>
           )}
-          <div className="mt-2 flex items-center gap-3 text-[var(--dim)]">
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-[var(--dim)]">
             <DraftIconView icon={draft} size={16} />
             <DraftIconView icon={draft} size={24} />
             <DraftIconView icon={draft} size={32} />
@@ -795,7 +795,7 @@ function PresetSection({ ai, invalidate, notify, askConfirm }: {
       <ul className="mt-3 space-y-2 text-sm">
         {ai.presets.map((preset) => (
           <li key={preset.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] p-3">
-            <span className="font-semibold">{preset.name}</span>
+            <span className="break-words font-semibold">{preset.name}</span>
             {preset.builtin && <Badge tone="dim">bawaan</Badge>}
             <span className="min-w-0 flex-1 text-[var(--dim)]">
               grid {preset.grid} · {preset.style} · stroke {preset.strokeWidth} · {preset.linecap}/{preset.linejoin}
@@ -948,8 +948,8 @@ function RoutingSection({ ai, invalidate, notify }: {
       </p>
       <div className="mt-3 space-y-2">
         {routing.map((entry, idx) => (
-          <div key={entry.task} className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr]">
-            <p className="text-sm font-semibold">{TASK_LABELS[entry.task]}</p>
+          <div key={entry.task} className="grid min-w-0 items-end gap-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <p className="min-w-0 text-sm font-semibold">{TASK_LABELS[entry.task]}</p>
             <Field label={`Provider ${TASK_LABELS[entry.task]}`}>
               <select aria-label={`Provider untuk ${TASK_LABELS[entry.task]}`} className={inputCls}
                 value={entry.providerId}
@@ -1140,12 +1140,12 @@ export function ProviderSettings({ invalidate, notify, askConfirm }: {
         <div className="mt-2 space-y-2 text-sm text-[var(--dim)]">
         <p>
           Cara isi provider OpenAI-compatible: <strong>base URL</strong> endpoint API provider
-          (contoh format <code>https://api.openai.com/v1</code> — aplikasi memanggil
-          <code> {"{baseUrl}"}/chat/completions</code>), <strong>model</strong> yang kamu punya aksesnya,
+          (contoh format <code className="break-words">https://api.openai.com/v1</code> — aplikasi memanggil
+          <code className="break-words"> {"{baseUrl}"}/chat/completions</code>), <strong>model</strong> yang kamu punya aksesnya,
           dan <strong>API key</strong> milikmu. Versi standalone ini local-first: key hanya
           disimpan di IndexedDB browser ini, tidak tampil selain status termasker, dan tidak
           masuk log/audit/backup. Panggilan AI berjalan langsung dari browser ke provider,
-          jadi provider harus mengizinkan CORS dari origin tempat Glyffa dibuka.
+          jadi provider harus mengizinkan CORS dari origin tempat Vektu dibuka.
           Jangan pernah mengirim key lewat chat.
         </p>
         <p>
@@ -1171,10 +1171,10 @@ export function ProviderSettings({ invalidate, notify, askConfirm }: {
                   {provider.providerType === "mock" ? "tanpa key (lokal)" : provider.keyMasked}
                 </Badge>
               </div>
-              <p className="mt-1 text-[var(--dim)]">
-                {provider.baseUrl || "(tanpa base URL)"} · model default {provider.defaultModel || "-"}
-                {" "}· timeout {provider.timeoutMs} ms
-              </p>
+          <p className="mt-1 break-words text-[var(--dim)]">
+            {provider.baseUrl || "(tanpa base URL)"} · model default {provider.defaultModel || "-"}
+            {" "}· timeout {provider.timeoutMs} ms
+          </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button type="button" className={btnCls} onClick={() => setForm({
                   id: provider.id, displayName: provider.displayName,
@@ -1314,7 +1314,7 @@ export function SpendLimitsSettings({ invalidate, notify }: {
             <div className="h-full rounded-full bg-[var(--accent)]"
               style={{ width: `${Math.min(100, form.maxCallsPerDay ? (aiQuery.data.usageToday.calls / form.maxCallsPerDay) * 100 : 0)}%` }} />
           </div>
-          <div className="mt-2 flex justify-between text-[13px] text-[var(--dim)]">
+          <div className="mt-2 flex flex-wrap justify-between gap-x-2 text-[13px] text-[var(--dim)]">
             <span>Reset otomatis pukul 00:00 WIB</span>
             <span>{form.maxCallsPerDay ? ((aiQuery.data.usageToday.calls / form.maxCallsPerDay) * 100).toFixed(1) : "0.0"}% terpakai</span>
           </div>
