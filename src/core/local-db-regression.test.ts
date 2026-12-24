@@ -1,5 +1,8 @@
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteDatabase, loadFreshModules } from "./local-db-regression-helpers";
 import { loadImageMetadataPages } from "./image-pagination";
+
 interface LegacyFixture {
   settings: Array<{ id: number; json: string }>;
   collections: Array<{ id: string; json: string; createdAt: number }>;
@@ -93,6 +96,23 @@ async function readDatabaseRows(storeName: string): Promise<Record<string, unkno
   return rows;
 }
 
+async function writeImageFixtures(images: Record<string, unknown>[], payloads: Record<string, unknown>[]): Promise<void> {
+  const request = indexedDB.open("glyffa");
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const tx = db.transaction(["images", "imagePayloads"], "readwrite");
+  for (const image of images) tx.objectStore("images").put(image);
+  for (const payload of payloads) tx.objectStore("imagePayloads").put(payload);
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+  db.close();
+}
+
 async function readMigrationProgress(): Promise<Record<string, unknown> | undefined> {
   const request = indexedDB.open("glyffa");
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -147,28 +167,29 @@ describe("versioned IndexedDB migration", () => {
   });
 
   it("pages 500 image metadata records without reading payloads and hydrates one selected detail", async () => {
-    const { api, localDb } = await loadFreshModules();
-    await api.getState({});
+    const { api: bootstrap } = await loadFreshModules();
+    await bootstrap.getState({});
     const payload = `data:image/png;base64,${"A".repeat(4096)}`;
     const baselineIds = Array.from({ length: 500 }, (_, index) => `phase-six-large-${String(index).padStart(3, "0")}`);
     const createdAt = "2026-12-01T00:00:00.000Z";
-    await localDb.replaceStoreAtomically((current) => ({
-      ...current,
-      images: [
-        ...(current.images ?? []),
-        ...baselineIds.map((id) => ({
-          id, name: id, kind: "image", deletedAt: null,
-          createdAt: Date.parse(createdAt), updatedAt: Date.parse(createdAt),
-          json: JSON.stringify({
-            id, name: id, kind: "image", alt: id, decorative: false, tags: [], categories: [],
-            license: "MIT", source: "fixture", author: "test", width: 1, height: 1, mime: "image/png",
-            variants: [{ kind: "original", format: "png", width: 1, height: 1, bytes: 3072, dataUrl: payload }],
-            analysis: null, sourceAssetId: null, svg: null, lint: [], favorite: false, deletedAt: null,
-            createdAt, updatedAt: createdAt,
-          }),
-        })),
-      ],
+    const images = baselineIds.map((id) => ({
+      id, name: id, kind: "image", deletedAt: null,
+      createdAt: Date.parse(createdAt), updatedAt: Date.parse(createdAt),
+      json: JSON.stringify({
+        id, name: id, kind: "image", alt: id, decorative: false, tags: [], categories: [],
+        license: "MIT", source: "fixture", author: "test", width: 1, height: 1, mime: "image/png",
+        variants: [{ kind: "original", format: "png", width: 1, height: 1, bytes: 3072 }],
+        analysis: null, sourceAssetId: null, svg: null, lint: [], favorite: false, deletedAt: null,
+        createdAt, updatedAt: createdAt,
+      }),
     }));
+    const payloads = baselineIds.map((imageId) => ({
+      id: JSON.stringify([imageId, "original"]), imageId, kind: "original", position: 0,
+      dataUrl: payload, format: "png", width: 1, height: 1, bytes: 3072,
+    }));
+    await writeImageFixtures(images, payloads);
+    const { api, localDb } = await loadFreshModules();
+    await api.getState({});
 
     localDb.resetImagePayloadReadMetrics();
     for (const imageId of baselineIds) await api.getImageDetail({ imageId });

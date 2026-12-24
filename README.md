@@ -16,9 +16,24 @@ Butuh Node.js ≥ 20.
 ```bash
 npm install
 npm run dev      # pengembangan (Vite)
+npm test         # tes regresi offline
 npm run build    # typecheck + build produksi ke dist/
 npm run preview  # pratinjau hasil build
+npm run verify:consumers  # fixture package terisolasi, packed/installed di temp
 ```
+
+`verify:consumers` menghasilkan paket fixture memakai codegen aplikasi, mem-pack
+lalu meng-install tarball ke project consumer sementara. Toolchain React/Vue,
+Angular/ng-packagr, Svelte, Vite, Playwright/Chromium, dan Iconify dipin di
+`scripts/consumer-fixture/`, terpisah dari dependency runtime Glyffa; bila
+diperlukan, runner memasangnya di sana. Run ini memeriksa typecheck dan SSR
+React/Vue (termasuk gambar raster dan SVG-only), build + SSR Svelte, build +
+consumer Angular, output Web Components di browser, static SVG/sprite dengan
+render eksternal, rendering Iconify JSON dengan `@iconify/utils`, serta
+sentinel tree-shaking React/Vue pada bundle production Vite. Pemeriksaan
+menggunakan fixture kecil dan versi framework/toolchain yang dipin, bukan
+sertifikasi untuk setiap versi atau konfigurasi paket produksi. Pemeriksaan
+browser memakai Google Chrome terpasang di mesin.
 
 Hasil `dist/` adalah situs statis; bisa di-host di mana saja (GitHub Pages,
 Netlify, server statis biasa) atau dibuka lewat `npm run preview`.
@@ -79,9 +94,12 @@ perbedaan berikut:
 - **Tidak ada jadwal otomatis.** Di versi Space ada riset tren ikon
   terjadwal 2×/hari yang menambah koleksi; standalone tidak menjalankan
   apa pun di latar belakang.
-- **Angular** keluarannya source TypeScript pola registry, bukan hasil
-  ng-packagr terverifikasi. **Gambar** diproses in-browser (Canvas), bukan
-  sharp/vtracer server; AVIF hanya bila browser mendukung encode.
+- **Angular** keluaran codegen tetap berupa source TypeScript pola registry;
+  runner consumer membangun salinan paket itu dengan ng-packagr lalu menguji
+  hasil build yang di-install di project Angular. Ini memverifikasi toolchain
+  fixture Angular 17.3.12, bukan seluruh rentang peer dependency. **Gambar**
+  diproses in-browser (Canvas), bukan sharp/vtracer server; AVIF hanya bila
+  browser mendukung encode.
 - Job berjalan sinkron per permintaan di browser (bukan antrean worker).
 
 ## Struktur

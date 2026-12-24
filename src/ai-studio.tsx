@@ -5,13 +5,14 @@
 // disimpan di IndexedDB browser ini, form key write-only, status termasker.
 
 import {
-  createElement, useEffect, useMemo, useState,
+  createElement, useEffect, useMemo, useState, useSyncExternalStore,
   type ChangeEvent, type ReactNode,
 } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { actionFields } from "./fields";
 import { api } from "./api";
 import { useImageMetadataCollection } from "./image-metadata";
+import { getStorageStatus, subscribeStorageStatus } from "./core/local-db";
 
 const FIELDS = actionFields();
 import type {
@@ -1339,11 +1340,16 @@ export function BackupPanel({ invalidate, notify, askConfirm }: {
   invalidate: () => void; notify: (m: string) => void;
   askConfirm: (c: ConfirmState) => void;
 }) {
+  const storageStatus = useSyncExternalStore(subscribeStorageStatus, getStorageStatus, getStorageStatus);
   const [report, setReport] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [resultOk, setResultOk] = useState(false);
   const exportBackup = useMutation({
     mutationFn: () => api.exportBackup({}),
     onSuccess: (res) => {
+      setResultOk(res.ok);
+      setMessage(res.message);
+      if (!res.ok) return;
       const url = URL.createObjectURL(new Blob([res.content], { type: "application/json" }));
       const a = document.createElement("a");
       a.href = url;
@@ -1354,24 +1360,35 @@ export function BackupPanel({ invalidate, notify, askConfirm }: {
       notify(res.message);
       invalidate();
     },
-    onError: (e) => setMessage(`Ekspor backup gagal: ${String(e)}`),
+    onError: (e) => { setResultOk(false); setMessage(`Ekspor backup gagal: ${String(e)}`); },
   });
   const importBackup = useMutation({
     mutationFn: (content: string) => api.importBackup({ content, confirm: true }),
     onSuccess: (res) => {
+      setResultOk(res.ok);
       setMessage(res.message);
       setReport(res.report);
-      notify(res.message);
-      invalidate();
+      if (res.ok) {
+        notify(res.message);
+        invalidate();
+      }
     },
-    onError: (e) => setMessage(`Restore gagal: ${String(e)}`),
+    onError: (e) => { setResultOk(false); setMessage(`Restore gagal: ${String(e)}`); },
   });
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    const content = await file.text();
+    let content: string;
+    try {
+      content = await file.text();
+    } catch (error) {
+      setResultOk(false);
+      setMessage(`Berkas backup tidak dapat dibaca: ${error instanceof Error ? error.message : String(error)}`);
+      setReport([]);
+      return;
+    }
     askConfirm({
       title: "Restore backup ini?",
       body: "DESTRUKTIF: seluruh data saat ini (koleksi, ikon, gambar, paket, rilis, preset, provider) diganti isi backup. API key tidak pernah dipulihkan — isi ulang di Settings setelah restore. Audit log dan riwayat usage dipertahankan.",
@@ -1383,6 +1400,9 @@ export function BackupPanel({ invalidate, notify, askConfirm }: {
   return (
     <section aria-label="Backup dan restore" className={sectionCls}>
       <h2 className="section-title">Backup &amp; Restore</h2>
+      <p role="status" className={`mt-3 rounded border p-3 text-sm ${storageStatus.state === "available" ? "border-[var(--border)] bg-[var(--surface2)] text-[var(--dim)]" : "border-[var(--err)] bg-[var(--err-bg)] text-[var(--err)]"}`}>
+        {storageStatus.message}
+      </p>
       <p className="mt-1 text-sm text-[var(--dim)]">
         Cadangkan atau pulihkan koleksi ikon, preset SVG, dan preferensi sistem.
         <strong> API key tidak pernah ikut backup</strong> dan tidak pernah dipulihkan dari file apa pun.
@@ -1402,7 +1422,7 @@ export function BackupPanel({ invalidate, notify, askConfirm }: {
       <p className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface2)] p-4 text-sm leading-relaxed text-[var(--dim)]">
         Catatan keamanan: API key tidak pernah disertakan dalam berkas backup demi menjaga kerahasiaan kredensial Anda.
       </p>
-      {message && <ResultReport ok={!message.includes("gagal")} message={message} report={report} />}
+      {message && <ResultReport ok={resultOk} message={message} report={report} />}
     </section>
   );
 }

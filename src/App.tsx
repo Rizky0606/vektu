@@ -4,13 +4,14 @@
 // SVG pengguna.
 
 import {
-  createElement, useEffect, useMemo, useRef, useState,
+  createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type ChangeEvent, type DragEvent, type ReactNode,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { actionFields } from "./fields";
 import { api } from "./api";
 import { useImageMetadataCollection } from "./image-metadata";
+import { getStorageStatus, subscribeStorageStatus } from "./core/local-db";
 
 const FIELDS = actionFields();
 import type {
@@ -219,6 +220,7 @@ export function App() {
     queryKey: ["state"],
     queryFn: async () => (await api.getState({})) as unknown as StudioState,
   });
+  const storageStatus = useSyncExternalStore(subscribeStorageStatus, getStorageStatus, getStorageStatus);
   const [view, setView] = useState<View>("dashboard");
   const [globalSearch, setGlobalSearch] = useState("");
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
@@ -318,19 +320,18 @@ export function App() {
                     <p className="mt-1 truncate text-sm font-medium">{data.projectName}</p>
                   </>
                 ) : view === "settings" ? (
-                  <p className="flex items-center justify-between text-sm font-medium">
-                    Status Sistem
-                    <span className="mono inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)]">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
-                      Optimal
+                  <p className="flex items-center justify-between gap-2 text-sm font-medium">
+                    Penyimpanan lokal
+                    <span className={`mono inline-flex items-center gap-1.5 text-xs font-semibold ${storageStatus.state === "available" ? "text-[var(--ok)]" : storageStatus.state === "checking" ? "text-[var(--dim)]" : "text-[var(--err)]"}`}>
+                      <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${storageStatus.state === "available" ? "bg-[var(--ok)]" : storageStatus.state === "checking" ? "bg-[var(--dim)]" : "bg-[var(--err)]"}`} />
+                      {storageStatus.state === "available" ? "Tersimpan" : storageStatus.state === "checking" ? "Memeriksa" : storageStatus.state === "migration-failure" ? "Migrasi gagal" : "Gagal"}
                     </span>
                   </p>
                 ) : (
                   <>
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--dim)]">Status Sinkronisasi</p>
                     <p className="mt-1 flex items-center justify-between text-sm font-medium">
-                      {data.icons.filter((i) => !i.deletedAt).length} aset aktif
-                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                      {data.icons.filter((i) => !i.deletedAt).length} ikon aktif
                     </p>
                   </>
                 )}
@@ -376,6 +377,10 @@ export function App() {
                 <kbd aria-hidden="true" className="mono pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-[var(--border)] bg-[var(--surface2)] px-1.5 py-0.5 text-[11px] text-[var(--dim)]">⌘K</kbd>
               </div>
               <div className="order-2 ml-auto flex items-center gap-2 sm:order-2">
+                <span role="status" title={storageStatus.message} className={`mono hidden items-center gap-1.5 rounded border px-3 py-1.5 text-[13px] font-medium sm:inline-flex ${storageStatus.state === "available" ? "border-[var(--border)] bg-[var(--accent-soft)] text-[var(--accent)]" : storageStatus.state === "checking" ? "border-[var(--border)] bg-[var(--surface2)] text-[var(--dim)]" : "border-[var(--err)] bg-[var(--err-bg)] text-[var(--err)]"}`}>
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${storageStatus.state === "available" ? "bg-[var(--accent)]" : storageStatus.state === "checking" ? "bg-[var(--dim)]" : "bg-[var(--err)]"}`} />
+                  {storageStatus.state === "available" ? "Tersimpan lokal" : storageStatus.state === "checking" ? "Memeriksa penyimpanan" : storageStatus.state === "migration-failure" ? "Migrasi penyimpanan gagal" : "Penyimpanan gagal"}
+                </span>
                 <span className="mono hidden items-center gap-1.5 rounded border border-[var(--border)] bg-[var(--accent-soft)] px-3 py-1.5 text-[13px] font-medium text-[var(--accent)] sm:inline-flex">
                   <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                   Local-first
@@ -423,7 +428,7 @@ export function App() {
             ) : stateQuery.error || !data ? (
               <Empty
                 title="Gagal memuat data"
-                hint="State studio tidak bisa diambil. Coba muat ulang."
+                hint={stateQuery.error instanceof Error ? stateQuery.error.message : "State studio tidak bisa diambil. Coba muat ulang."}
                 action={
                   <button type="button" className={primaryCls} onClick={() => stateQuery.refetch()}>
                     Coba lagi

@@ -614,16 +614,6 @@ function enqueueStoreChange(tableName: string, change: (store: Store) => void): 
   return operation;
 }
 
-export function replaceStoreAtomically(stageStore: (current: Store) => Store): Promise<void> {
-  const operation = mutationChain.then(async () => {
-    const current = cloneStore(await loadStore());
-    const next = cloneStore(stageStore(current));
-    await commitStore(current, next);
-  });
-  mutationChain = operation.then(() => undefined, () => undefined);
-  return operation;
-}
-
 // ---------- Query builder shim ----------
 
 function rowsOf(store: Store, t: Table): Row[] {
@@ -649,7 +639,7 @@ class SelectQuery implements PromiseLike<Row[]> {
   }
   private async run(): Promise<Row[]> {
     const store = await loadStore();
-    let rows = rowsOf(store, this.t).slice();
+    let rows = (store[this.t.__table] ?? []).slice();
     if (this.condition) {
       const { col, value } = this.condition;
       rows = rows.filter((r) => r[col] === value);
@@ -760,3 +750,13 @@ export function defineAction<Req extends z.ZodTypeAny, Res extends z.ZodTypeAny>
 export type ActionsModule = Record<string, ActionDef<z.ZodTypeAny, z.ZodTypeAny>>;
 
 export { z };
+
+export function replaceStoreAtomically(stageStore: (current: Store) => Store): Promise<void> {
+  const operation = mutationChain.then(async () => {
+    const current = cloneStore(await loadStore());
+    const next = cloneStore(stageStore(current));
+    await commitStore(current, next);
+  });
+  mutationChain = operation.then(() => undefined, () => undefined);
+  return operation;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "glyffa-consumer-fixture",
+  "private": true,
+  "type": "module",
+  "description": "Isolated consumer toolchain for Glyffa generated package verification.",
+  "dependencies": {
+    "@iconify/utils": "2.3.0",
+    "playwright": "1.52.0",
+    "@sveltejs/vite-plugin-svelte": "5.0.3",
+    "@vitejs/plugin-react": "4.7.0",
+    "@vitejs/plugin-vue": "5.2.1",
+    "@vue/server-renderer": "3.5.13",
+    "@types/react": "19.0.8",
+    "@types/react-dom": "19.0.3",
+    "@types/node": "22.13.10",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "svelte": "5.19.0",
+    "tsx": "4.19.2",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vue": "3.5.13"
+  }
+}

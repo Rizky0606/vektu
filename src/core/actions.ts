@@ -11,8 +11,9 @@
 // Keluaran AI = input tidak tepercaya: parse ketat → pipeline ingest penuh →
 // validator preset → draf lisensi unknown.
 
-import { defineAction, readImageMetadataCounts, readImagePage, readImagePayloads, replaceStoreAtomically, z, type ActionsModule, type Ctx, type Row } from "./local-db";
+import { defineAction, readImageMetadataCounts, readImagePage, readImagePayloads, z, type ActionsModule, type Ctx } from "./local-db";
 import { asc, desc, eq, schema } from "./local-db";
+import { replaceStoreAtomically, type Row } from "./local-db";
 import seedData from "./seed-data.json";
 import { boundedImagePageSize, formatImageCursor, parseImageCursor } from "./image-pagination";
 import {
@@ -711,34 +712,77 @@ async function callProvider(
     const aborted = err instanceof Error && err.name === "AbortError";
     return finish(aiFail(aborted ? "PROVIDER_TIMEOUT" : "PROVIDER_UNAVAILABLE"));
   }
-  clearTimeout(timer);
 
   if (response.status >= 300 && response.status < 400) {
+    clearTimeout(timer);
     return finish(aiFail("RESULT_FETCH_BLOCKED", `Provider menjawab redirect ${response.status}.`));
   }
   if (response.status === 401 || response.status === 403) {
+    clearTimeout(timer);
     return finish(aiFail("PROVIDER_AUTH_FAILED"));
   }
-  if (response.status === 429) return finish(aiFail("PROVIDER_RATE_LIMITED"));
-  if (response.status >= 500) return finish(aiFail("PROVIDER_UNAVAILABLE"));
+  if (response.status === 429) {
+    clearTimeout(timer);
+    return finish(aiFail("PROVIDER_RATE_LIMITED"));
+  }
+  if (response.status >= 500) {
+    clearTimeout(timer);
+    return finish(aiFail("PROVIDER_UNAVAILABLE"));
+  }
   if (response.status === 400 || response.status === 404 || response.status === 422) {
+    clearTimeout(timer);
     return finish(aiFail("PROVIDER_CONFIG_INVALID", `Provider menjawab ${response.status}; model atau parameter mungkin tidak dikenal provider.`));
   }
-  if (!response.ok) return finish(aiFail("UNKNOWN_PROVIDER_ERROR", `Status ${response.status}.`));
+  if (!response.ok) {
+    clearTimeout(timer);
+    return finish(aiFail("UNKNOWN_PROVIDER_ERROR", `Status ${response.status}.`));
+  }
 
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType && !/json/i.test(contentType)) {
+    clearTimeout(timer);
     return finish(aiFail("PROVIDER_BAD_RESPONSE", `Content-Type "${contentType.split(";")[0]}" bukan JSON.`));
   }
   let text: string;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
-    text = await response.text();
+    reader = response.body?.getReader();
+    if (!reader) {
+      text = "";
+    } else {
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_PROVIDER_RESPONSE_BYTES) {
+          void reader.cancel().catch(() => undefined);
+          clearTimeout(timer);
+          return finish(aiFail("PROVIDER_BAD_RESPONSE", "Respons provider melebihi batas 1 MB."));
+        }
+        chunks.push(value);
+      }
+      const bytes = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      text = new TextDecoder().decode(bytes);
+    }
   } catch {
+    if (controller.signal.aborted) {
+      if (reader) void reader.cancel().catch(() => undefined);
+      clearTimeout(timer);
+      return finish(aiFail("PROVIDER_TIMEOUT"));
+    }
+    clearTimeout(timer);
     return finish(aiFail("PROVIDER_BAD_RESPONSE", "Body respons tidak bisa dibaca."));
+  } finally {
+    reader?.releaseLock();
   }
-  if (new TextEncoder().encode(text).length > MAX_PROVIDER_RESPONSE_BYTES) {
-    return finish(aiFail("PROVIDER_BAD_RESPONSE", "Respons provider melebihi batas 1 MB."));
-  }
+  clearTimeout(timer);
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -3213,7 +3257,14 @@ export const Actions = {
       const backup = await buildBackup(db, settings);
       const content = JSON.stringify(backup);
       const filename = `asset-studio-backup-${dayKeyJakarta(new Date())}.json`;
-      await addAudit(db, "backup-ekspor", `Backup diekspor (${Math.round(content.length / 1024)} KB, tanpa API key).`);
+      const auditId = uid();
+      await replaceStoreAtomically((current) => ({
+        ...current,
+        [schema.auditLog.__table]: [
+          ...(current[schema.auditLog.__table] ?? []),
+          { id: auditId, json: JSON.stringify({ id: auditId, at: now(), type: "backup-ekspor", detail: `Backup diekspor (${Math.round(content.length / 1024)} KB, tanpa API key).` }), createdAt: Date.now() },
+        ],
+      }));
       ctx.invalidateQueries();
       return {
         ok: true,
@@ -3242,14 +3293,17 @@ export const Actions = {
       } catch {
         return { ok: false, message: "File backup bukan JSON valid.", report: [] };
       }
-      const root = parsed as Record<string, unknown>;
+      if (!isBackupRecord(parsed)) {
+        return { ok: false, message: "Format backup tidak dikenal (format/version tidak cocok).", report: [] };
+      }
+      const root = parsed;
       if ((root["format"] !== "glyffa-backup" && root["format"] !== "personal-ai-asset-studio-backup") || root["version"] !== 1) {
         return { ok: false, message: "Format backup tidak dikenal (format/version tidak cocok).", report: [] };
       }
       const arr = (key: string): Record<string, unknown>[] | null => {
-        const v = root[key];
-        if (!Array.isArray(v)) return null;
-        return v as Record<string, unknown>[];
+        const value = root[key];
+        if (!Array.isArray(value) || !value.every(isBackupRecord)) return null;
+        return value;
       };
       const collections = arr("collections");
       const icons = arr("icons");
@@ -3259,6 +3313,11 @@ export const Actions = {
       const releases = arr("releases");
       const presets = arr("presets") ?? [];
       const providersIn = arr("providers") ?? [];
+      if ((root["versions"] !== undefined && !arr("versions")) ||
+          (root["presets"] !== undefined && !arr("presets")) ||
+          (root["providers"] !== undefined && !arr("providers"))) {
+        return { ok: false, message: "Backup ditolak: daftar versi, preset, atau provider tidak valid.", report: [] };
+      }
       if (!collections?.length || !icons || !images || !packages || !releases) {
         return { ok: false, message: "Backup tidak lengkap: collections/icons/images/packages/releases wajib ada dan koleksi minimal satu.", report: [] };
       }
@@ -3266,6 +3325,84 @@ export const Actions = {
         return { ok: false, message: "Backup melebihi batas jumlah entitas yang wajar.", report: [] };
       }
       const report: string[] = [];
+      const requireUniqueIds = (records: Record<string, unknown>[], label: string): Set<string> | null => {
+        const ids = records.map((record) => record["id"]);
+        if (ids.some((id) => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) {
+          report.push(`Backup ditolak: id ${label} kosong atau duplikat.`);
+          return null;
+        }
+        return new Set(ids as string[]);
+      };
+      const collectionIds = requireUniqueIds(collections, "koleksi");
+      const iconIds = requireUniqueIds(icons, "ikon");
+      const imageIds = requireUniqueIds(images, "gambar");
+      const packageIds = requireUniqueIds(packages, "paket");
+      const versionIds = requireUniqueIds(versions, "versi");
+      const releaseIds = requireUniqueIds(releases, "rilis");
+      const presetIds = requireUniqueIds(presets, "preset");
+      const validatedProviderIds = requireUniqueIds(providersIn, "provider");
+      if (!collectionIds || !iconIds || !imageIds || !packageIds || !versionIds ||
+          !releaseIds || !presetIds || !validatedProviderIds) {
+        return { ok: false, message: report.at(-1)!, report: [] };
+      }
+      const validDate = (record: Record<string, unknown>, field: string) =>
+        typeof record[field] === "string" && Number.isFinite(Date.parse(record[field] as string));
+      const validOptionalDate = (record: Record<string, unknown>, field: string) =>
+        record[field] === null || record[field] === undefined || validDate(record, field);
+      if (collections.some((record) => typeof record["name"] !== "string" || !validDate(record, "createdAt") ||
+          !Number.isFinite(record["grid"]) || !Number.isFinite(record["strokeWidth"]) ||
+          !Number.isFinite(record["padding"]) || !Number.isFinite(record["precision"]) ||
+          !Number.isFinite(record["budgetBytes"]) || !["stroke", "fill", "multicolor"].includes(String(record["style"])) ||
+          typeof record["linecap"] !== "string" || typeof record["linejoin"] !== "string")) {
+        return { ok: false, message: "Backup ditolak: konfigurasi koleksi tidak valid.", report: [] };
+      }
+      if (root["routing"] !== undefined && (!Array.isArray(root["routing"]) ||
+          !root["routing"].every((entry) => isBackupRecord(entry) &&
+            typeof entry["task"] === "string" && typeof entry["providerId"] === "string" &&
+            typeof entry["model"] === "string"))) {
+        return { ok: false, message: "Backup ditolak: konfigurasi routing tidak valid.", report: [] };
+      }
+      const spendLimitsIn = root["spendLimits"];
+      const spendLimitFields = ["maxCallsPerJob", "maxCallsPerDay", "maxCallsPerProviderPerDay", "maxTokensPerCall"];
+      const spendLimitsValid = spendLimitsIn === undefined || (isBackupRecord(spendLimitsIn) &&
+        spendLimitFields.every((field) => {
+          const value = spendLimitsIn[field];
+          return value === undefined || (typeof value === "number" && Number.isFinite(value));
+        }));
+      if (!spendLimitsValid) {
+        return { ok: false, message: "Backup ditolak: batas spend harus berupa angka finite.", report: [] };
+      }
+      if (icons.some((icon) => typeof icon["collectionId"] !== "string" ||
+          !collectionIds.has(icon["collectionId"] as string) ||
+          typeof icon["canonicalHash"] !== "string" || !validDate(icon, "createdAt") ||
+          !validDate(icon, "updatedAt") || !validOptionalDate(icon, "deletedAt") ||
+          typeof icon["viewBox"] !== "string" || !["stroke", "fill", "multicolor"].includes(String(icon["style"])) ||
+          !Array.isArray(icon["node"]) || !isBackupRecord(icon["metadata"]) ||
+          !Array.isArray((icon["metadata"] as Record<string, unknown>)["tags"]) ||
+          !Array.isArray((icon["metadata"] as Record<string, unknown>)["categories"]) ||
+          !Array.isArray((icon["metadata"] as Record<string, unknown>)["aliases"]) ||
+          typeof (icon["metadata"] as Record<string, unknown>)["license"] !== "string" ||
+          typeof (icon["metadata"] as Record<string, unknown>)["source"] !== "string" ||
+          typeof (icon["metadata"] as Record<string, unknown>)["author"] !== "string")) {
+        return { ok: false, message: "Backup ditolak: data ikon atau relasi koleksinya tidak valid.", report: [] };
+      }
+      if (versions.some((version) => typeof version["iconId"] !== "string" ||
+          !iconIds.has(version["iconId"] as string) || !Number.isFinite(Number(version["revision"])) ||
+          !isBackupRecord(version["core"]) || !Array.isArray(version["lint"]) || !validDate(version, "createdAt")) ||
+          packages.some((pkg) => typeof pkg["collectionId"] !== "string" ||
+            (pkg["kind"] !== "images" && !collectionIds.has(pkg["collectionId"] as string)) || !validDate(pkg, "createdAt")) ||
+          releases.some((release) => typeof release["packageId"] !== "string" ||
+            !packageIds.has(release["packageId"] as string) || typeof release["version"] !== "string" ||
+            !Array.isArray(release["files"]) || !validDate(release, "createdAt"))) {
+        return { ok: false, message: "Backup ditolak: relasi, field, atau tanggal versi, paket, rilis, preset, atau provider tidak valid.", report: [] };
+      }
+      if (images.some((image) => typeof image["name"] !== "string" ||
+          !["image", "source-sheet", "illustration"].includes(String(image["kind"])) ||
+          !validDate(image, "createdAt") || !validDate(image, "updatedAt") ||
+          !validOptionalDate(image, "deletedAt") || !Array.isArray(image["variants"]) ||
+          (image["sourceAssetId"] !== null && typeof image["sourceAssetId"] !== "string"))) {
+        return { ok: false, message: "Backup ditolak: data gambar atau relasinya tidak valid.", report: [] };
+      }
       // Validasi ikon: nama + node allowlist (file = input tidak tepercaya).
       for (const icon of icons) {
         if (typeof icon["id"] !== "string" || typeof icon["name"] !== "string" ||
